@@ -114,6 +114,9 @@ public class SensorController implements SensorEventListener {
         // Keep labels horizontal within 30 degrees of straight up or down,
         // where the projected gravity reference is too unstable to define roll.
         if (gl < LABEL_POLE_THRESHOLD) {
+            previousGravityUp[0] = 0f;
+            previousGravityUp[1] = 0f;
+            previousGravityUp[2] = 0f;
             previousForward[0] = fx;
             previousForward[1] = fy;
             previousForward[2] = fz;
