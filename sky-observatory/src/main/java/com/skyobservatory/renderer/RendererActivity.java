@@ -92,9 +92,7 @@ public class RendererActivity extends AppCompatActivity {
         Log.i(TAG, "SDK initialized");
 
         locationRepository = new LocationRepository(this);
-        sensorController   = new SensorController(
-                (SensorManager) getSystemService(SENSOR_SERVICE),
-                getWindowManager().getDefaultDisplay());
+        sensorController   = new SensorController((SensorManager) getSystemService(SENSOR_SERVICE));
 
         skyRenderer = new SkyRenderer(this);
         skyRenderer.setSensorController(sensorController);

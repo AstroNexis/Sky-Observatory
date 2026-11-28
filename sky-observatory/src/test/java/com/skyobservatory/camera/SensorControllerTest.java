@@ -1,8 +1,5 @@
 package com.skyobservatory.camera;
 
-import android.hardware.SensorManager;
-import android.view.Surface;
-
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -91,16 +88,16 @@ public class SensorControllerTest {
         float[] orientation = new float[6];
         SensorController.extractCameraOrientation(new float[]{
                 1f, 0f, 0f,
-                0f, 0f, -1f,
-                0f, 1f, 0f
+                0f, 1f, 0f,
+                0f, 0f, 1f
         }, orientation);
 
         assertEquals(0f, orientation[0], 1e-6f);
-        assertEquals(0f, orientation[1], 1e-6f);
-        assertEquals(-1f, orientation[2], 1e-6f);
+        assertEquals(1f, orientation[1], 1e-6f);
+        assertEquals(0f, orientation[2], 1e-6f);
         assertEquals(0f, orientation[3], 1e-6f);
-        assertEquals(1f, orientation[4], 1e-6f);
-        assertEquals(0f, orientation[5], 1e-6f);
+        assertEquals(0f, orientation[4], 1e-6f);
+        assertEquals(-1f, orientation[5], 1e-6f);
     }
 
     @Test
@@ -109,7 +106,7 @@ public class SensorControllerTest {
         SensorController.extractCameraOrientation(new float[]{
                 1f, 0f, 0f,
                 0f, 1f, 0f,
-                0f, 0f, 1f
+                0f, 0f, -1f
         }, orientation);
 
         assertEquals(0f, orientation[0], 1e-6f);
@@ -117,17 +114,6 @@ public class SensorControllerTest {
         assertEquals(0f, orientation[2], 1e-6f);
         assertEquals(0f, SensorController.calculateLabelRollRadians(
                 orientation, new float[3], new float[3]), 1e-6f);
-    }
-
-    @Test
-    public void displayAxesFollowAllFourDisplayRotations() {
-        assertDisplayAxes(Surface.ROTATION_0, SensorManager.AXIS_X, SensorManager.AXIS_Y);
-        assertDisplayAxes(
-                Surface.ROTATION_90, SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X);
-        assertDisplayAxes(
-                Surface.ROTATION_180, SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y);
-        assertDisplayAxes(
-                Surface.ROTATION_270, SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X);
     }
 
     @Test
@@ -216,48 +202,39 @@ public class SensorControllerTest {
     }
 
     @Test
-    public void displayRotationMatricesProduceCoherentForwardUpAndLabelRoll() {
+    public void cardinalRotationMatricesProduceCoherentForwardUpAndRight() {
         float[][] matrices = {
-                {
-                        1f, 0f, 0f,
-                        0f, 0f, -1f,
-                        0f, 1f, 0f
-                },
-                {
-                        0f, 1f, 0f,
-                        0f, 0f, -1f,
-                        1f, 0f, 0f
-                },
-                {
-                        -1f, 0f, 0f,
-                        0f, 0f, -1f,
-                        0f, -1f, 0f
-                },
-                {
-                        0f, -1f, 0f,
-                        0f, 0f, -1f,
-                        -1f, 0f, 0f
-                }
+                // Facing north: +Z device points -Z app.
+                {1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f},
+                // Facing east: +Z device points +X app.
+                {0f, 0f, 1f, 1f, 0f, 0f, 0f, 1f, 0f},
+                // Facing south: +Z device points +Z app.
+                {1f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f},
+                // Facing west: +Z device points -X app.
+                {0f, 0f, -1f, -1f, 0f, 0f, 0f, 1f, 0f}
         };
-        float[] expectedUpX = {0f, 1f, 0f, -1f};
-        float[] expectedUpY = {1f, 0f, -1f, 0f};
-        float[] expectedRoll = {0f, (float) -Math.PI / 2f,
-                (float) -Math.PI, (float) Math.PI / 2f};
+        float[][] expectedForward = {
+                {0f, 0f, -1f},
+                {1f, 0f, 0f},
+                {0f, 0f, 1f},
+                {-1f, 0f, 0f}
+        };
 
         for (int i = 0; i < matrices.length; i++) {
             float[] orientation = new float[6];
             SensorController.extractCameraOrientation(matrices[i], orientation);
 
-            assertEquals(0f, orientation[0], 1e-6f);
-            assertEquals(0f, orientation[1], 1e-6f);
-            assertEquals(-1f, orientation[2], 1e-6f);
-            assertEquals(expectedUpX[i], orientation[3], 1e-6f);
-            assertEquals(expectedUpY[i], orientation[4], 1e-6f);
+            assertEquals(expectedForward[i][0], orientation[0], 1e-6f);
+            assertEquals(expectedForward[i][1], orientation[1], 1e-6f);
+            assertEquals(expectedForward[i][2], orientation[2], 1e-6f);
+            assertEquals(0f, orientation[3], 1e-6f);
+            assertEquals(1f, orientation[4], 1e-6f);
             assertEquals(0f, orientation[5], 1e-6f);
 
-            float roll = SensorController.calculateLabelRollRadians(
-                    orientation, new float[3], new float[3]);
-            assertEquals(expectedRoll[i], roll, 1e-6f);
+            float dot = orientation[0] * orientation[3]
+                    + orientation[1] * orientation[4]
+                    + orientation[2] * orientation[5];
+            assertEquals(0f, dot, 1e-6f);
         }
     }
 
@@ -325,11 +302,6 @@ public class SensorControllerTest {
 
         assertEquals(expectedRoll, SensorController.calculateLabelRollRadians(
                 orientation, new float[3], new float[3]), 1e-6f);
-    }
-
-    private static void assertDisplayAxes(int rotation, int expectedX, int expectedY) {
-        assertEquals(expectedX, SensorController.displayAxisX(rotation));
-        assertEquals(expectedY, SensorController.displayAxisY(rotation));
     }
 
     private static float[] orientationAtDownwardPitch(float pitch, float roll) {

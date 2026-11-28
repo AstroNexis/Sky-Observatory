@@ -20,8 +20,6 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.util.Log;
-import android.view.Display;
-import android.view.Surface;
 
 public class SensorController implements SensorEventListener {
 
@@ -30,14 +28,12 @@ public class SensorController implements SensorEventListener {
     private static final float LABEL_POLE_THRESHOLD = 0.5f;
 
     private final SensorManager sensorManager;
-    private final Display display;
     private Sensor rotationVectorSensor;
     private Sensor accelerometer;
     private Sensor magneticField;
 
     private boolean usingRotationVector;
     private final float[] rotationMatrix = new float[9];
-    private final float[] remappedMatrix = new float[9];
 
     private volatile float[] smoothedOrientation = new float[]{0, 0, -1, 0, 1, 0};
     private volatile boolean hasData;
@@ -48,13 +44,8 @@ public class SensorController implements SensorEventListener {
     private final float[] lastMag = new float[3];
     private boolean hasAccel, hasMag;
 
-    public SensorController(SensorManager sensorManager, Display display) {
-        this.sensorManager = sensorManager;
-        this.display = display;
-    }
-
     public SensorController(SensorManager sensorManager) {
-        this(sensorManager, null);
+        this.sensorManager = sensorManager;
     }
 
     public void start() {
@@ -170,8 +161,7 @@ public class SensorController implements SensorEventListener {
         if (usingRotationVector) {
             if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
                 SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values);
-                remapToDisplay(rotationMatrix);
-                updateFromMatrix(remappedMatrix);
+                updateFromMatrix(rotationMatrix);
             }
         } else {
             if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
@@ -190,49 +180,17 @@ public class SensorController implements SensorEventListener {
         if (!hasAccel || !hasMag) return;
         float[] R = new float[9];
         if (SensorManager.getRotationMatrix(R, null, lastAccel, lastMag)) {
-            remapToDisplay(R);
-            updateFromMatrix(remappedMatrix);
-        }
-    }
-
-    private void remapToDisplay(float[] matrix) {
-        int rotation = display != null ? display.getRotation() : Surface.ROTATION_0;
-        SensorManager.remapCoordinateSystem(
-                matrix, displayAxisX(rotation), displayAxisY(rotation), remappedMatrix);
-    }
-
-    static int displayAxisX(int rotation) {
-        switch (rotation) {
-            case Surface.ROTATION_90:
-                return SensorManager.AXIS_Y;
-            case Surface.ROTATION_180:
-                return SensorManager.AXIS_MINUS_X;
-            case Surface.ROTATION_270:
-                return SensorManager.AXIS_MINUS_Y;
-            case Surface.ROTATION_0:
-            default:
-                return SensorManager.AXIS_X;
-        }
-    }
-
-    static int displayAxisY(int rotation) {
-        switch (rotation) {
-            case Surface.ROTATION_90:
-                return SensorManager.AXIS_MINUS_X;
-            case Surface.ROTATION_180:
-                return SensorManager.AXIS_MINUS_Y;
-            case Surface.ROTATION_270:
-                return SensorManager.AXIS_X;
-            case Surface.ROTATION_0:
-            default:
-                return SensorManager.AXIS_Y;
+            updateFromMatrix(R);
         }
     }
 
     static void extractCameraOrientation(float[] matrix, float[] orientation) {
-        orientation[0] = -matrix[2];
-        orientation[1] = -matrix[8];
-        orientation[2] = matrix[5];
+        // Android R maps device coordinates to its East/North/Sky world frame.
+        // The app frame is East (+X), Sky (+Y), and -Magnetic-North (+Z).
+        // Device +Z is the camera's screen normal; device +Y is screen top.
+        orientation[0] = matrix[2];
+        orientation[1] = matrix[8];
+        orientation[2] = -matrix[5];
         orientation[3] = matrix[1];
         orientation[4] = matrix[7];
         orientation[5] = -matrix[4];
