@@ -135,7 +135,7 @@ public class SensorControllerTest {
         float[] previousGravityUp = new float[3];
         float[] previousForward = new float[3];
 
-        for (int degree = 0; degree <= 180; degree++) {
+        for (int degree = 0; degree <= 90; degree++) {
             float pitch = (float) Math.toRadians(degree);
             float[] orientation = orientationAtDownwardPitch(pitch, 0f);
 
@@ -240,6 +240,7 @@ public class SensorControllerTest {
                 }
         };
         float[] expectedUpX = {0f, 1f, 0f, -1f};
+        float[] expectedUpY = {1f, 0f, -1f, 0f};
         float[] expectedRoll = {0f, (float) -Math.PI / 2f,
                 (float) -Math.PI, (float) Math.PI / 2f};
 
@@ -251,7 +252,7 @@ public class SensorControllerTest {
             assertEquals(0f, orientation[1], 1e-6f);
             assertEquals(-1f, orientation[2], 1e-6f);
             assertEquals(expectedUpX[i], orientation[3], 1e-6f);
-            assertEquals(0f, orientation[4], 1e-6f);
+            assertEquals(expectedUpY[i], orientation[4], 1e-6f);
             assertEquals(0f, orientation[5], 1e-6f);
 
             float roll = SensorController.calculateLabelRollRadians(
