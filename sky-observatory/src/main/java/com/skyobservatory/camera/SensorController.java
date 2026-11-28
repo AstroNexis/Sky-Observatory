@@ -20,6 +20,8 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
 
 public class SensorController implements SensorEventListener {
 
@@ -28,6 +30,7 @@ public class SensorController implements SensorEventListener {
     private static final float LABEL_POLE_THRESHOLD = 0.5f;
 
     private final SensorManager sensorManager;
+    private final Display display;
     private Sensor rotationVectorSensor;
     private Sensor accelerometer;
     private Sensor magneticField;
@@ -45,8 +48,13 @@ public class SensorController implements SensorEventListener {
     private final float[] lastMag = new float[3];
     private boolean hasAccel, hasMag;
 
-    public SensorController(SensorManager sensorManager) {
+    public SensorController(SensorManager sensorManager, Display display) {
         this.sensorManager = sensorManager;
+        this.display = display;
+    }
+
+    public SensorController(SensorManager sensorManager) {
+        this(sensorManager, null);
     }
 
     public void start() {
@@ -123,7 +131,7 @@ public class SensorController implements SensorEventListener {
         float forwardAlignment = fx * previousForward[0]
                 + fy * previousForward[1]
                 + fz * previousForward[2];
-        if (previousLength > 0f && alignment < 0f && forwardAlignment > 0.9f) {
+        if (previousLength > 0f && alignment < 0f && forwardAlignment >= 0f) {
             gx = -gx; gy = -gy; gz = -gz;
         }
         previousGravityUp[0] = gx;
@@ -159,12 +167,7 @@ public class SensorController implements SensorEventListener {
         if (usingRotationVector) {
             if (event.sensor.getType() == Sensor.TYPE_ROTATION_VECTOR) {
                 SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values);
-                // Remap so that the device screen-face (+Z) becomes the camera forward axis.
-                // AXIS_X keeps device right as right; AXIS_Z maps device +Z (screen out) to +Y
-                // of the remapped frame, giving us the correct portrait-mode orientation.
-                SensorManager.remapCoordinateSystem(rotationMatrix,
-                        SensorManager.AXIS_X, SensorManager.AXIS_Z,
-                        remappedMatrix);
+                remapToDisplay(rotationMatrix);
                 updateFromMatrix(remappedMatrix);
             }
         } else {
@@ -184,42 +187,80 @@ public class SensorController implements SensorEventListener {
         if (!hasAccel || !hasMag) return;
         float[] R = new float[9];
         if (SensorManager.getRotationMatrix(R, null, lastAccel, lastMag)) {
-            // Apply the same portrait remap for the accel/mag fallback path.
-            SensorManager.remapCoordinateSystem(R,
-                    SensorManager.AXIS_X, SensorManager.AXIS_Z,
-                    remappedMatrix);
+            remapToDisplay(R);
             updateFromMatrix(remappedMatrix);
         }
     }
 
+    private void remapToDisplay(float[] matrix) {
+        int rotation = display != null ? display.getRotation() : Surface.ROTATION_0;
+        SensorManager.remapCoordinateSystem(
+                matrix, displayAxisX(rotation), displayAxisY(rotation), remappedMatrix);
+    }
+
+    static int displayAxisX(int rotation) {
+        switch (rotation) {
+            case Surface.ROTATION_90:
+                return SensorManager.AXIS_Y;
+            case Surface.ROTATION_180:
+                return SensorManager.AXIS_MINUS_X;
+            case Surface.ROTATION_270:
+                return SensorManager.AXIS_MINUS_Y;
+            case Surface.ROTATION_0:
+            default:
+                return SensorManager.AXIS_X;
+        }
+    }
+
+    static int displayAxisY(int rotation) {
+        switch (rotation) {
+            case Surface.ROTATION_90:
+                return SensorManager.AXIS_MINUS_X;
+            case Surface.ROTATION_180:
+                return SensorManager.AXIS_MINUS_Y;
+            case Surface.ROTATION_270:
+                return SensorManager.AXIS_X;
+            case Surface.ROTATION_0:
+            default:
+                return SensorManager.AXIS_Y;
+        }
+    }
+
+    static void extractCameraOrientation(float[] matrix, float[] orientation) {
+        orientation[0] = -matrix[2];
+        orientation[1] = -matrix[8];
+        orientation[2] = matrix[5];
+        orientation[3] = matrix[1];
+        orientation[4] = matrix[7];
+        orientation[5] = -matrix[4];
+    }
+
     private void updateFromMatrix(float[] R) {
-        float fxe =  R[3];
-        float fyu =  R[5];
-        float fzs = -R[4];
-
-        float uxe =  R[6];
-        float uyu =  R[8];
-        float uzs = -R[7];
-
         float[] newOrientation = new float[6];
+        extractCameraOrientation(R, newOrientation);
 
-        if (!hasData) {
-            newOrientation[0] = fxe; newOrientation[1] = fyu; newOrientation[2] = fzs;
-            newOrientation[3] = uxe; newOrientation[4] = uyu; newOrientation[5] = uzs;
-        } else {
+        if (hasData) {
             float[] orientation = smoothedOrientation;
-            newOrientation[0] = orientation[0] + (fxe - orientation[0]) * LOW_PASS;
-            newOrientation[1] = orientation[1] + (fyu - orientation[1]) * LOW_PASS;
-            newOrientation[2] = orientation[2] + (fzs - orientation[2]) * LOW_PASS;
-            newOrientation[3] = orientation[3] + (uxe - orientation[3]) * LOW_PASS;
-            newOrientation[4] = orientation[4] + (uyu - orientation[4]) * LOW_PASS;
-            newOrientation[5] = orientation[5] + (uzs - orientation[5]) * LOW_PASS;
-            renormalize(newOrientation, 0);
-            renormalize(newOrientation, 3);
+            for (int i = 0; i < newOrientation.length; i++) {
+                newOrientation[i] =
+                        orientation[i] + (newOrientation[i] - orientation[i]) * LOW_PASS;
+            }
         }
 
+        orthogonalize(newOrientation);
         smoothedOrientation = newOrientation;
         hasData         = true;
+    }
+
+    private static void orthogonalize(float[] orientation) {
+        renormalize(orientation, 0);
+        float dot = orientation[0] * orientation[3]
+                + orientation[1] * orientation[4]
+                + orientation[2] * orientation[5];
+        orientation[3] -= dot * orientation[0];
+        orientation[4] -= dot * orientation[1];
+        orientation[5] -= dot * orientation[2];
+        renormalize(orientation, 3);
     }
 
     private static void renormalize(float[] v, int offset) {
