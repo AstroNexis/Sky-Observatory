@@ -49,6 +49,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - #135: Centralized horizon visibility classification across API and engine code.
 
+### Added
+
+- #136: Added catalog convenience factories for Mercury, Venus, Jupiter, Saturn, Uranus, and Neptune.
+
 ## [0.1.3-alpha] - 2026-11-17
 
 Camera orientation, astronomy calculation reliability, and renderer stability improvements.
