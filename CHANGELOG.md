@@ -41,6 +41,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - #134: Prevented overflow and underflow when normalizing extreme Cartesian vectors.
 
+- #137, #138: Corrected sensor-to-camera orientation and display-rotation handling so the 3D sky view stays aligned with the device.
+
 ### Changed
 
 - #118: Shared provider-result validation between position and ephemeris calculations.
