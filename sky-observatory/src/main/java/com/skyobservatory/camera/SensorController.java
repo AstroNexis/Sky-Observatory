@@ -20,6 +20,8 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.util.Log;
+import android.view.Display;
+import android.view.Surface;
 
 public class SensorController implements SensorEventListener {
 
@@ -28,12 +30,15 @@ public class SensorController implements SensorEventListener {
     private static final float LABEL_POLE_THRESHOLD = 0.5f;
 
     private final SensorManager sensorManager;
+    private final Display display;
     private Sensor rotationVectorSensor;
     private Sensor accelerometer;
     private Sensor magneticField;
 
     private boolean usingRotationVector;
     private final float[] rotationMatrix = new float[9];
+    private final float[] displayRotationMatrix = new float[9];
+    private volatile float magneticDeclinationDegrees;
 
     private volatile float[] smoothedOrientation = new float[]{0, 0, -1, 0, 1, 0};
     private volatile boolean hasData;
@@ -44,8 +49,13 @@ public class SensorController implements SensorEventListener {
     private final float[] lastMag = new float[3];
     private boolean hasAccel, hasMag;
 
-    public SensorController(SensorManager sensorManager) {
+    public SensorController(SensorManager sensorManager, Display display) {
         this.sensorManager = sensorManager;
+        this.display = display;
+    }
+
+    public void setMagneticDeclinationDegrees(float declinationDegrees) {
+        magneticDeclinationDegrees = declinationDegrees;
     }
 
     public void start() {
@@ -72,12 +82,11 @@ public class SensorController implements SensorEventListener {
 
     public boolean hasOrientation() { return hasData; }
 
-    public float getForwardX() { return smoothedOrientation[0]; }
-    public float getForwardY() { return smoothedOrientation[1]; }
-    public float getForwardZ() { return smoothedOrientation[2]; }
-    public float getUpX() { return smoothedOrientation[3]; }
-    public float getUpY() { return smoothedOrientation[4]; }
-    public float getUpZ() { return smoothedOrientation[5]; }
+    public boolean copyOrientationTo(float[] destination) {
+        if (!hasData) return false;
+        System.arraycopy(smoothedOrientation, 0, destination, 0, 6);
+        return true;
+    }
 
     /**
      * Returns the rotation, in radians, to apply to screen-space labels so that
@@ -185,20 +194,75 @@ public class SensorController implements SensorEventListener {
     }
 
     static void extractCameraOrientation(float[] matrix, float[] orientation) {
-        // Android R maps device coordinates to its East/North/Sky world frame.
-        // The app frame is East (+X), Sky (+Y), and -Magnetic-North (+Z).
-        // Device +Z is the camera's screen normal; device +Y is screen top.
-        orientation[0] = matrix[2];
-        orientation[1] = matrix[8];
-        orientation[2] = -matrix[5];
+        // Android R is row-major and maps device axes into East/North/Up.
+        // The app frame is East (+X), Up (+Y), and South (+Z).
+        // The view direction is device -Z; screen up is device +Y.
+        orientation[0] = -matrix[2];
+        orientation[1] = -matrix[8];
+        orientation[2] = matrix[5];
         orientation[3] = matrix[1];
         orientation[4] = matrix[7];
         orientation[5] = -matrix[4];
     }
 
+    static int displayAxisX(int rotation) {
+        switch (rotation) {
+            case Surface.ROTATION_90: return SensorManager.AXIS_Y;
+            case Surface.ROTATION_180: return SensorManager.AXIS_MINUS_X;
+            case Surface.ROTATION_270: return SensorManager.AXIS_MINUS_Y;
+            default: return SensorManager.AXIS_X;
+        }
+    }
+
+    static int displayAxisY(int rotation) {
+        switch (rotation) {
+            case Surface.ROTATION_90: return SensorManager.AXIS_MINUS_X;
+            case Surface.ROTATION_180: return SensorManager.AXIS_MINUS_Y;
+            case Surface.ROTATION_270: return SensorManager.AXIS_X;
+            default: return SensorManager.AXIS_Y;
+        }
+    }
+
+    static void remapMatrixForDisplay(float[] matrix, int rotation, float[] output) {
+        int axisX = displayAxisX(rotation);
+        int axisY = displayAxisY(rotation);
+        for (int row = 0; row < 3; row++) {
+            output[row * 3] = axisValue(matrix, row, axisX);
+            output[row * 3 + 1] = axisValue(matrix, row, axisY);
+            // These display rotations preserve the screen-normal (+Z) axis.
+            output[row * 3 + 2] = matrix[row * 3 + 2];
+        }
+    }
+
+    private static float axisValue(float[] matrix, int row, int axis) {
+        // SensorManager axis constants encode sign in bit 7 and axis in the low bits.
+        int column = (axis & 0x7f) - 1;
+        return (axis & 0x80) == 0
+                ? matrix[row * 3 + column]
+                : -matrix[row * 3 + column];
+    }
+
+    static void applyMagneticDeclination(float[] orientation, float declinationDegrees) {
+        double radians = Math.toRadians(declinationDegrees);
+        float cos = (float) Math.cos(radians);
+        float sin = (float) Math.sin(radians);
+        applyDeclination(orientation, 0, cos, sin);
+        applyDeclination(orientation, 3, cos, sin);
+    }
+
+    private static void applyDeclination(float[] orientation, int offset,
+                                         float cos, float sin) {
+        float x = orientation[offset];
+        float z = orientation[offset + 2];
+        orientation[offset] = cos * x - sin * z;
+        orientation[offset + 2] = sin * x + cos * z;
+    }
+
     private void updateFromMatrix(float[] R) {
         float[] newOrientation = new float[6];
-        extractCameraOrientation(R, newOrientation);
+        remapMatrixForDisplay(R, display.getRotation(), displayRotationMatrix);
+        extractCameraOrientation(displayRotationMatrix, newOrientation);
+        applyMagneticDeclination(newOrientation, magneticDeclinationDegrees);
 
         if (hasData) {
             float[] orientation = smoothedOrientation;

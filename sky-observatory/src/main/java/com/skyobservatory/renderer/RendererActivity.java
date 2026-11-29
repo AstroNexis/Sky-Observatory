@@ -17,6 +17,7 @@ package com.skyobservatory.renderer;
 
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.hardware.GeomagneticField;
 import android.hardware.SensorManager;
 import android.location.Location;
 import android.os.Bundle;
@@ -92,7 +93,11 @@ public class RendererActivity extends AppCompatActivity {
         Log.i(TAG, "SDK initialized");
 
         locationRepository = new LocationRepository(this);
-        sensorController   = new SensorController((SensorManager) getSystemService(SENSOR_SERVICE));
+        sensorController   = new SensorController(
+                (SensorManager) getSystemService(SENSOR_SERVICE),
+                getWindowManager().getDefaultDisplay());
+        updateMagneticDeclination(new Observer(
+                FALLBACK_LATITUDE, FALLBACK_LONGITUDE, FALLBACK_ALTITUDE));
 
         skyRenderer = new SkyRenderer(this);
         skyRenderer.setSensorController(sensorController);
@@ -130,10 +135,12 @@ public class RendererActivity extends AppCompatActivity {
         locationRepository.getCurrentLocation(new LocationRepository.LocationCallback() {
             @Override
             public void onLocation(Location location) {
-                currentObserver = new Observer(
+                Observer observer = new Observer(
                         location.getLatitude(),
                         location.getLongitude(),
                         location.hasAltitude() ? location.getAltitude() : 0.0);
+                currentObserver = observer;
+                updateMagneticDeclination(observer);
                 Log.i(TAG, "Location: " + location.getLatitude() + ", " + location.getLongitude());
                 startSdkUpdates();
             }
@@ -152,8 +159,18 @@ public class RendererActivity extends AppCompatActivity {
 
     private void useFallbackLocation() {
         currentObserver = new Observer(FALLBACK_LATITUDE, FALLBACK_LONGITUDE, FALLBACK_ALTITUDE);
+        updateMagneticDeclination(currentObserver);
         Log.w(TAG, "Using fallback location (Hanoi)");
         startSdkUpdates();
+    }
+
+    private void updateMagneticDeclination(Observer observer) {
+        GeomagneticField field = new GeomagneticField(
+                (float) observer.getLatitudeDegrees(),
+                (float) observer.getLongitudeDegrees(),
+                (float) observer.getAltitudeMeters(),
+                System.currentTimeMillis());
+        sensorController.setMagneticDeclinationDegrees(field.getDeclination());
     }
 
     private final Object sdkLock = new Object();
