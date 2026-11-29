@@ -97,13 +97,12 @@ public class SkyCamera {
         float uyn = rz*fx - rx*fz;
         float uzn = rx*fy - ry*fx;
 
-        // Standard right-handed lookAt view matrix (rows = right, up, -forward).
-        // Column-major storage for OpenGL (glUniformMatrix4fv with transpose=false).
+        // Store the world-to-camera rows (right, up, -forward) in column-major order.
         Matrix4 m = Matrix4.identity();
-        m.set( 0, rx);  m.set( 1, ry);  m.set( 2, rz);  m.set( 3, 0f);
-        m.set( 4, uxn); m.set( 5, uyn); m.set( 6, uzn); m.set( 7, 0f);
-        m.set( 8, -fx); m.set( 9, -fy); m.set(10, -fz); m.set(11, 0f);
-        m.set(12, 0f);  m.set(13, 0f);  m.set(14, 0f);  m.set(15, 1f);
+        m.set( 0, rx);  m.set( 4, ry);  m.set( 8, rz);  m.set(12, 0f);
+        m.set( 1, uxn); m.set( 5, uyn); m.set( 9, uzn); m.set(13, 0f);
+        m.set( 2, -fx); m.set( 6, -fy); m.set(10, -fz); m.set(14, 0f);
+        m.set( 3, 0f);  m.set( 7, 0f);  m.set(11, 0f);  m.set(15, 1f);
         return m;
     }
 
