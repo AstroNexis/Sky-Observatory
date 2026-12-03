@@ -22,6 +22,10 @@ import android.hardware.SensorManager;
 import android.location.Location;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -64,9 +68,11 @@ public class RendererActivity extends AppCompatActivity {
     private SkyRenderer skyRenderer;
     private SensorController sensorController;
     private LocationRepository locationRepository;
+    private ProgressBar loadingIndicator;
 
     private AstroEngine engine;
     private volatile Observer currentObserver;
+    private volatile boolean initialLoadComplete;
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
             registerForActivityResult(
@@ -112,7 +118,18 @@ public class RendererActivity extends AppCompatActivity {
             return true;
         });
 
-        setContentView(glSurfaceView);
+        FrameLayout root = new FrameLayout(this);
+        root.addView(glSurfaceView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        loadingIndicator = new ProgressBar(this);
+        loadingIndicator.setIndeterminate(true);
+        loadingIndicator.setVisibility(View.GONE);
+        root.addView(loadingIndicator, new FrameLayout.LayoutParams(
+                dpToPixels(48), dpToPixels(48), Gravity.CENTER));
+
+        setContentView(root);
 
         if (hasLocationPermission()) {
             fetchLocationAndStart();
@@ -173,6 +190,25 @@ public class RendererActivity extends AppCompatActivity {
         sensorController.setMagneticDeclinationDegrees(field.getDeclination());
     }
 
+    private int dpToPixels(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private void showLoadingIndicator() {
+        loadingIndicator.setVisibility(View.VISIBLE);
+    }
+
+    private void hideLoadingIndicator() {
+        loadingIndicator.setVisibility(View.GONE);
+    }
+
+    private void completeInitialLoad(long workerGeneration) {
+        if (resumed && workerGeneration == sdkGeneration && !initialLoadComplete) {
+            initialLoadComplete = true;
+            hideLoadingIndicator();
+        }
+    }
+
     private final Object sdkLock = new Object();
     private volatile boolean resumed;
     private volatile boolean running;
@@ -183,6 +219,9 @@ public class RendererActivity extends AppCompatActivity {
         synchronized (sdkLock) {
             if (!resumed || (sdkThread != null && sdkThread.isAlive())) {
                 return;
+            }
+            if (!initialLoadComplete) {
+                showLoadingIndicator();
             }
             running = true;
             long workerGeneration = sdkGeneration;
@@ -205,9 +244,17 @@ public class RendererActivity extends AppCompatActivity {
                             SkySnapshot snapshot = new SkySnapshot.Builder(time, obs, observed).build();
                             glSurfaceView.queueEvent(() -> {
                                 if (resumed && workerGeneration == sdkGeneration) {
-                                    skyRenderer.updateSnapshot(snapshot);
+                                    skyRenderer.updateSnapshot(snapshot, () -> {
+                                        if (resumed && workerGeneration == sdkGeneration) {
+                                            runOnUiThread(() -> completeInitialLoad(workerGeneration));
+                                        }
+                                    });
                                 }
                             });
+                        } else if (observed.isEmpty() && running && resumed
+                                && workerGeneration == sdkGeneration
+                                && Thread.currentThread() == sdkThread) {
+                            runOnUiThread(() -> completeInitialLoad(workerGeneration));
                         }
 
                         Thread.sleep(1000);
@@ -267,6 +314,7 @@ public class RendererActivity extends AppCompatActivity {
         super.onPause();
         resumed = false;
         sdkGeneration++;
+        hideLoadingIndicator();
         glSurfaceView.onPause();
         sensorController.stop();
         stopSdkUpdates();
