@@ -43,6 +43,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - #137, #138: Corrected sensor-to-camera orientation and display-rotation handling so the 3D sky view stays aligned with the device.
 
+- #143: Show a loading indicator during the initial celestial snapshot calculation and hide it after the first frame is rendered.
+
 ### Changed
 
 - #118: Shared provider-result validation between position and ephemeris calculations.
