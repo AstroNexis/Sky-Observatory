@@ -40,6 +40,29 @@ public class ObservableObjectTest {
         assertEquals(ObservableObject.ObjectCategory.STAR, obj.getCategory());
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    public void constructorRejectsNullTarget() {
+        new ObservableObject(null, position(), VisibilityState.VISIBLE,
+                ObservableObject.ObjectCategory.STAR);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void constructorRejectsNullPosition() {
+        new ObservableObject(CelestialObject.sun(), null, VisibilityState.VISIBLE,
+                ObservableObject.ObjectCategory.STAR);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void constructorRejectsNullVisibility() {
+        new ObservableObject(CelestialObject.sun(), position(), null,
+                ObservableObject.ObjectCategory.STAR);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void constructorRejectsNullCategory() {
+        new ObservableObject(CelestialObject.sun(), position(), VisibilityState.VISIBLE, null);
+    }
+
     @Test
     public void equals_byValue() {
         ObservableObject a = makeSunObj(45.0, 30.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.STAR);
@@ -63,10 +86,36 @@ public class ObservableObjectTest {
     }
 
     @Test
+    public void notEquals_differentPositionOrCategory() {
+        ObservableObject base = makeSunObj(
+                45.0, 30.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.STAR);
+        ObservableObject differentPosition = makeSunObj(
+                46.0, 30.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.STAR);
+        ObservableObject differentCategory = makeSunObj(
+                45.0, 30.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.PLANET);
+
+        assertFalse(base.equals(differentPosition));
+        assertFalse(base.equals(differentCategory));
+    }
+
+    @Test
+    public void equalsHandlesIdentityAndOtherTypes() {
+        ObservableObject object = makeSunObj(
+                45.0, 30.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.STAR);
+
+        assertTrue(object.equals(object));
+        assertFalse(object.equals(null));
+        assertFalse(object.equals("object"));
+    }
+
+    @Test
     public void convenienceAccessors() {
         ObservableObject obj = makeSunObj(90.0, 45.0, VisibilityState.VISIBLE, ObservableObject.ObjectCategory.STAR);
         assertEquals(90.0, obj.getAzimuthDegrees(), DELTA);
         assertEquals(45.0, obj.getAltitudeDegrees(), DELTA);
+        assertEquals(0.0, obj.getX(), DELTA);
+        assertEquals(0.0, obj.getY(), DELTA);
+        assertEquals(-1.0, obj.getZ(), DELTA);
     }
 
     @Test
@@ -93,6 +142,12 @@ public class ObservableObjectTest {
                 CelestialObject.sun(),
                 new SkyCoordinate(new HorizontalCoordinate(az, alt), new CartesianCoordinate(0.0, 0.0, -1.0)),
                 v, cat);
+    }
+
+    private static SkyCoordinate position() {
+        return new SkyCoordinate(
+                new HorizontalCoordinate(45.0, 30.0),
+                new CartesianCoordinate(0.0, 0.0, -1.0));
     }
 
     private static ObservableObject makeMoonObj(double az, double alt, VisibilityState v, ObservableObject.ObjectCategory cat) {

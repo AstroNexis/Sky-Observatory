@@ -49,6 +49,16 @@ public class DeviceOrientationTest {
     }
 
     @Test
+    public void equalityChecksUpDirection() {
+        DeviceOrientation base = new DeviceOrientation(FORWARD, UP);
+        DeviceOrientation differentUp = new DeviceOrientation(
+                FORWARD, new CartesianCoordinate(0.0, 0.0, 1.0));
+
+        assertFalse(base.equals(differentUp));
+        assertFalse(base.equals("orientation"));
+    }
+
+    @Test
     public void toStringContainsFields() {
         DeviceOrientation d = new DeviceOrientation(FORWARD, UP);
         String s = d.toString();

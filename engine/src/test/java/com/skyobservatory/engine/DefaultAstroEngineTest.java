@@ -95,6 +95,22 @@ public class DefaultAstroEngineTest {
     }
 
     @Test
+    public void objectsBelowHorizonAreMarkedInvisible() throws AstroException {
+        PositionProvider belowHorizonProvider = (target, obs, t) ->
+                new PositionResult(180.0, -5.0, target, obs, t);
+        DefaultAstroEngine belowHorizonEngine = new DefaultAstroEngine(
+                new PositionCalculator(
+                        new InputValidator(), new CoordinateConverter(), belowHorizonProvider),
+                new EphemerisCalculator(new InputValidator(), belowHorizonProvider));
+
+        SkySnapshot snapshot = belowHorizonEngine.createSnapshot(
+                Arrays.asList(CelestialObject.sun()), observer, time);
+
+        assertEquals(VisibilityState.BELOW_HORIZON,
+                snapshot.getObjects().get(0).getVisibility());
+    }
+
+    @Test
     public void calculateVisibleRegionReturnsPartitionedLists() throws AstroException {
         List<CelestialObject> targets = Arrays.asList(CelestialObject.sun());
         SkySnapshot snapshot = engine.createSnapshot(targets, observer, time);

@@ -20,6 +20,7 @@ import org.junit.Test;
 import java.time.Instant;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
@@ -121,6 +122,7 @@ public class AstroTimeTest {
     @Test
     public void notEqualsDifferentType() {
         AstroTime t = new AstroTime(0.0);
-        assertNotEquals("string", t);
+        assertFalse(t.equals("time"));
+        assertTrue(t.equals(t));
     }
 }

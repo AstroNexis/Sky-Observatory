@@ -62,6 +62,14 @@ public class HorizontalCoordinateTest {
     }
 
     @Test
+    public void equalityHandlesIdentityAndOtherTypes() {
+        HorizontalCoordinate coordinate = new HorizontalCoordinate(0.0, 0.0);
+
+        assertTrue(coordinate.equals(coordinate));
+        assertFalse(coordinate.equals("coordinate"));
+    }
+
+    @Test
     public void toStringContainsValues() {
         HorizontalCoordinate c = new HorizontalCoordinate(90.0, 45.0);
         String s = c.toString();

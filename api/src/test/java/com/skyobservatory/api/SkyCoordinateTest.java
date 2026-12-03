@@ -48,6 +48,8 @@ public class SkyCoordinateTest {
         assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
         assertNotEquals(a, c);
+        assertFalse(a.equals(new SkyCoordinate(
+                new HorizontalCoordinate(90.0, 45.0), CART)));
     }
 
     @Test
