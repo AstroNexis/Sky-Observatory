@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.skyobservatory.native_bridge"
     compileSdk = 37
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         minSdk = 26
