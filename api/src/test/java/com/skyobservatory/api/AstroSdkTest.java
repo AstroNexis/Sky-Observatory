@@ -73,6 +73,12 @@ public class AstroSdkTest {
         AstroSdk.registerProvider(null);
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    @SuppressWarnings("deprecation")
+    public void registerEngineProvider_withNull_throwsIllegalArgument() {
+        AstroSdk.registerEngineProvider(null);
+    }
+
     @Test
     @SuppressWarnings("deprecation")
     public void registerEngineProvider_thenInitialize_returnsEngine() {

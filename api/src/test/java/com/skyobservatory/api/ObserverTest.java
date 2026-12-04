@@ -52,6 +52,14 @@ public class ObserverTest {
     }
 
     @Test
+    public void equalityHandlesIdentityAndOtherTypes() {
+        Observer observer = new Observer(0.0, 0.0, 0.0);
+
+        assertTrue(observer.equals(observer));
+        assertFalse(observer.equals("observer"));
+    }
+
+    @Test
     public void toStringContainsLatAndLon() {
         Observer observer = new Observer(40.7128, -74.0060, 0.0);
         String text = observer.toString();

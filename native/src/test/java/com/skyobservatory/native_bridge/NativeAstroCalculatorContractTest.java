@@ -72,6 +72,19 @@ public class NativeAstroCalculatorContractTest {
                 .calculatePosition(CelestialObject.sun(), observer(), new AstroTime(Double.NaN));
     }
 
+    @Test
+    public void nonFiniteObserverComponentsThrowNativeException() {
+        NativeAstroCalculator calculator =
+                calculatorReturning(new double[] {0, 0, 0, 0, 1, 0, 0});
+
+        assertThrows(NativeException.class, () -> calculator.calculatePosition(
+                CelestialObject.sun(), new Observer(Double.NaN, 0.0, 0.0), AstroTime.j2000()));
+        assertThrows(NativeException.class, () -> calculator.calculatePosition(
+                CelestialObject.sun(), new Observer(0.0, Double.POSITIVE_INFINITY, 0.0), AstroTime.j2000()));
+        assertThrows(NativeException.class, () -> calculator.calculatePosition(
+                CelestialObject.sun(), new Observer(0.0, 0.0, Double.NaN), AstroTime.j2000()));
+    }
+
     @Test(expected = NativeException.class)
     public void nullNativeResponseThrowsNativeException() throws AstroException {
         calculatorReturning(null).calculatePosition(
@@ -204,6 +217,15 @@ public class NativeAstroCalculatorContractTest {
 
         assertEquals(0.0, largeAzimuth.getAzimuthDegrees(), 0);
         assertEquals(-90.0, largeAzimuth.getAltitudeDegrees(), 0);
+    }
+
+    @Test
+    public void nativeResponseTinyNegativeAzimuthRoundsToZero() throws AstroException {
+        PositionResult result = calculatorReturning(
+                new double[] {-Double.MIN_VALUE, 45, 12, -23, 1.5, 0, 0})
+                .calculatePosition(CelestialObject.sun(), observer(), AstroTime.j2000());
+
+        assertEquals(0.0, result.getAzimuthDegrees(), 0);
     }
 
     private static NativeAstroCalculator calculatorReturning(double[] response) {

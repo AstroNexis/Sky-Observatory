@@ -53,6 +53,11 @@ public class CoordinateConverterTest {
     }
 
     @Test
+    public void normalizeAzimuthCanonicalizesTinyNegativeValues() {
+        assertEquals(0.0, converter.normalizeAzimuth(-Double.MIN_VALUE), DELTA);
+    }
+
+    @Test
     public void clampAltitudePreservesValueInRange() {
         assertEquals(45.0, converter.clampAltitude(45.0), DELTA);
         assertEquals(-45.0, converter.clampAltitude(-45.0), DELTA);

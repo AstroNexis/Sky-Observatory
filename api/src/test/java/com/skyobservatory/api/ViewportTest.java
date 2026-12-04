@@ -63,6 +63,17 @@ public class ViewportTest {
     }
 
     @Test
+    public void equalityChecksVerticalFieldOfViewAndOrientation() {
+        Viewport base = new Viewport(90.0, 60.0, ORIENTATION);
+
+        assertTrue(base.equals(base));
+        assertFalse(base.equals(new Viewport(90.0, 50.0, ORIENTATION)));
+        assertFalse(base.equals(new Viewport(
+                90.0, 60.0, new CameraOrientation(46.0, 30.0, 0.0))));
+        assertFalse(base.equals("viewport"));
+    }
+
+    @Test
     public void toStringContainsFields() {
         Viewport v = new Viewport(90.0, 60.0, ORIENTATION);
         assertTrue(v.toString().contains("hFov="));

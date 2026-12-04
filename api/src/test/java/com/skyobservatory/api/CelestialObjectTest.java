@@ -55,6 +55,17 @@ public class CelestialObjectTest {
     }
 
     @Test
+    public void visualMetadataIsExposed() {
+        CelestialObject sun = CelestialObject.sun();
+        assertEquals("sun.jpg", sun.getAssetName());
+        assertEquals(ObservableObject.ObjectCategory.SOLAR_SYSTEM_BODY, sun.getCategory());
+        assertEquals(0.80f, sun.getRenderRadius(), 0.0f);
+        assertTrue(sun.isEnabledByDefault());
+
+        assertNull(CelestialObject.uranus().getAssetName());
+    }
+
+    @Test
     public void equalityBasedOnNaifId() {
         CelestialObject a = CelestialObject.sun();
         CelestialObject b = new CelestialObject(CelestialObject.NAIF_SUN, "Sol");
@@ -128,6 +139,12 @@ public class CelestialObjectTest {
 
     @Test
     public void notEqualsDifferentType() {
-        assertNotEquals("string", CelestialObject.sun());
+        assertFalse(CelestialObject.sun().equals("string"));
+    }
+
+    @Test
+    public void equalsHandlesIdentity() {
+        CelestialObject sun = CelestialObject.sun();
+        assertTrue(sun.equals(sun));
     }
 }

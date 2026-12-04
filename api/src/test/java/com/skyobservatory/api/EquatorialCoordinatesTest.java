@@ -41,8 +41,9 @@ public class EquatorialCoordinatesTest {
         assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
         assertNotEquals(a, c);
+        assertFalse(a.equals(new EquatorialCoordinates(181.0, 45.0)));
         assertNotEquals(null, a);
-        assertNotEquals("string", a);
+        assertFalse(a.equals("coordinates"));
     }
 
     @Test

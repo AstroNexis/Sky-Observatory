@@ -67,4 +67,12 @@ public class CameraOrientationTest {
         CameraOrientation o = new CameraOrientation(0, 0, 0);
         assertEquals(o, o);
     }
+
+    @Test
+    public void equalityChecksPitchAndRoll() {
+        CameraOrientation base = new CameraOrientation(45.0, 30.0, 10.0);
+        assertFalse(base.equals(new CameraOrientation(45.0, 31.0, 10.0)));
+        assertFalse(base.equals(new CameraOrientation(45.0, 30.0, 11.0)));
+        assertFalse(base.equals("orientation"));
+    }
 }

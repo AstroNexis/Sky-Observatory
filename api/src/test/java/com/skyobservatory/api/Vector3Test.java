@@ -41,6 +41,11 @@ public class Vector3Test {
         new Vector3(0.0, Double.POSITIVE_INFINITY, 0.0);
     }
 
+    @Test(expected = IllegalArgumentException.class)
+    public void constructorRejectsNonFiniteZ() {
+        new Vector3(0.0, 0.0, Double.NEGATIVE_INFINITY);
+    }
+
     @Test
     public void zeroConstantHasZeroComponents() {
         assertEquals(0.0, Vector3.ZERO.getX(), DELTA);
@@ -99,6 +104,8 @@ public class Vector3Test {
         Vector3 b = new Vector3(1.0, 2.0, 3.0);
         assertEquals(a, b);
         assertEquals(a.hashCode(), b.hashCode());
+        assertTrue(a.equals(a));
+        assertFalse(a.equals("vector"));
     }
 
     @Test
