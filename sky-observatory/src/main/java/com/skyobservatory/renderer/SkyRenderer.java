@@ -71,6 +71,10 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     /** World-space scale: radius of the virtual celestial sphere in metres. */
     private static final float WORLD_SCALE = 9.5f;
 
+    private static final int HORIZON_RING_SEGMENTS = 96;
+    private static final int HORIZON_TUBE_SEGMENTS = 8;
+    private static final float HORIZON_RING_TUBE_RADIUS = 0.01f;
+
     /** Half-height of a label quad in NDC units (viewport-independent). */
     private static final float LABEL_NDC_HALF_H = 0.035f;
 
@@ -576,18 +580,35 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 
     /** Dark red horizon ring at Y = 0 (world-space ground level). */
     private void buildHorizonRing() {
-        int seg = 96;   // high segment count for smooth glow
-        float r = WORLD_SCALE;
-        float[] verts = new float[seg * 2 * 3];
+        // Filled tube geometry avoids relying on device-specific GLES line widths.
+        int vertexCount = HORIZON_RING_SEGMENTS * HORIZON_TUBE_SEGMENTS * 6;
+        float[] verts = new float[vertexCount * 3];
         int idx = 0;
-        for (int i = 0; i < seg; i++) {
-            double a1 = i       * 2.0 * Math.PI / seg;
-            double a2 = (i + 1) * 2.0 * Math.PI / seg;
-            verts[idx++] = r * (float) Math.sin(a1); verts[idx++] = 0f; verts[idx++] = r * (float) Math.cos(a1);
-            verts[idx++] = r * (float) Math.sin(a2); verts[idx++] = 0f; verts[idx++] = r * (float) Math.cos(a2);
+        for (int i = 0; i < HORIZON_RING_SEGMENTS; i++) {
+            double a1 = i * 2.0 * Math.PI / HORIZON_RING_SEGMENTS;
+            double a2 = (i + 1) * 2.0 * Math.PI / HORIZON_RING_SEGMENTS;
+            for (int j = 0; j < HORIZON_TUBE_SEGMENTS; j++) {
+                double b1 = j * 2.0 * Math.PI / HORIZON_TUBE_SEGMENTS;
+                double b2 = (j + 1) * 2.0 * Math.PI / HORIZON_TUBE_SEGMENTS;
+                idx = appendHorizonTubeVertex(verts, idx, a1, b1);
+                idx = appendHorizonTubeVertex(verts, idx, a2, b1);
+                idx = appendHorizonTubeVertex(verts, idx, a2, b2);
+                idx = appendHorizonTubeVertex(verts, idx, a1, b1);
+                idx = appendHorizonTubeVertex(verts, idx, a2, b2);
+                idx = appendHorizonTubeVertex(verts, idx, a1, b2);
+            }
         }
         horizonRing = new MeshRenderer();
-        horizonRing.uploadLines(verts);
+        horizonRing.uploadTriangles(verts);
+    }
+
+    private static int appendHorizonTubeVertex(
+            float[] verts, int offset, double ringAngle, double tubeAngle) {
+        double radius = WORLD_SCALE + HORIZON_RING_TUBE_RADIUS * Math.cos(tubeAngle);
+        verts[offset++] = (float) (radius * Math.sin(ringAngle));
+        verts[offset++] = (float) (HORIZON_RING_TUBE_RADIUS * Math.sin(tubeAngle));
+        verts[offset++] = (float) (radius * Math.cos(ringAngle));
+        return offset;
     }
 
     private void buildCardinalMarkers() {
