@@ -77,6 +77,14 @@ public final class MeshRenderer {
     }
 
     public void uploadLines(float[] verts) {
+        uploadVertices(verts, GLES30.GL_LINES);
+    }
+
+    public void uploadTriangles(float[] verts) {
+        uploadVertices(verts, GLES30.GL_TRIANGLES);
+    }
+
+    private void uploadVertices(float[] verts, int drawMode) {
         int[] ids = new int[2];
         GLES30.glGenVertexArrays(1, ids, 0);
         GLES30.glGenBuffers(1, ids, 1);
@@ -94,7 +102,7 @@ public final class MeshRenderer {
         GLES30.glBindVertexArray(0);
 
         vertexCount = verts.length / 3;
-        mode = GLES30.GL_LINES;
+        mode = drawMode;
         initialized = true;
     }
 
