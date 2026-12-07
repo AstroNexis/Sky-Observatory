@@ -43,7 +43,7 @@ class FingerTracker {
             MotionEvent.ACTION_DOWN -> {
                 resetAllFingers()
                 activeFingerCount = 1
-                fingers[0].id = 0
+                fingers[0].id = event.getPointerId(0)
                 fingers[0].x = event.x
                 fingers[0].y = event.y
                 fingers[0].active = true
