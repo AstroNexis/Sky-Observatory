@@ -45,6 +45,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - #143: Show a loading indicator during the initial celestial snapshot calculation and hide it after the first frame is rendered.
 
+- #150: Track the initial touch using its actual pointer ID so subsequent motion events update the correct finger.
+
 ### Changed
 
 - #118: Shared provider-result validation between position and ephemeris calculations.
