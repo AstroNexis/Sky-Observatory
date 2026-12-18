@@ -15,6 +15,7 @@
 
 package com.skyobservatory.renderer;
 
+import com.skyobservatory.api.CelestialObject;
 import com.skyobservatory.api.ObservableObject;
 import com.skyobservatory.scene.MeshRenderer;
 
@@ -51,6 +52,8 @@ final class ObservableObjectEntry {
 
     /** Draw priority: higher values are drawn last (on top). */
     final int drawPriority;
+    /** Stable diagnostics identity, independent of display name and frame. */
+    final String labelId;
 
     ObservableObjectEntry(
             ObservableObject source,
@@ -73,5 +76,13 @@ final class ObservableObjectEntry {
         this.labelAspect   = labelAspect;
         this.displayName   = displayName;
         this.drawPriority  = drawPriority;
+        CelestialObject target = source.getTarget();
+        if (target.isStar()) {
+            labelId = "star:" + target.getCatalogIdentifier();
+        } else if (target.getNaifId() != 0) {
+            labelId = "object:naif:" + target.getNaifId();
+        } else {
+            labelId = "object:name:" + target.getName();
+        }
     }
 }

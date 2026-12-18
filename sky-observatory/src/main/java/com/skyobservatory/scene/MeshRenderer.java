@@ -222,6 +222,10 @@ public final class MeshRenderer {
         GLES30.glBindVertexArray(0);
     }
 
+    public boolean isInitialized() {
+        return initialized;
+    }
+
     public void cleanup() {
         if (!initialized) return;
         if (ebo != 0) {

@@ -16,6 +16,7 @@
 package com.skyobservatory.renderer;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
@@ -36,9 +37,10 @@ import com.skyobservatory.scene.MeshRenderer;
 import com.skyobservatory.shaders.ShaderManager;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.microedition.khronos.egl.EGLConfig;
@@ -90,9 +92,12 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     private static final float LABEL_NDC_OFFSET_Y = -0.065f;
 
     private final Context context;
+    private final boolean labelDiagnosticsEnabled;
     private final SkyCamera camera = new SkyCamera();
     private final TouchController touchController = new TouchController();
     private final float[] sensorOrientation = new float[6];
+    private final float[] labelClipCoordinates = new float[4];
+    private final int[] labelProgramState = new int[1];
     private SensorController sensorController;
 
     private ShaderManager shaders;
@@ -111,8 +116,12 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     private MeshRenderer constellationLinesMesh;
     private MeshRenderer[] cardinalMarkers = new MeshRenderer[4];
     private final List<ScreenLabel> extraLabels = new ArrayList<>();
-    private float[] occupiedLabelBounds = new float[128 * 4];
-    private int occupiedLabelCount;
+    private final LabelDiagnostics labelDiagnostics = new LabelDiagnostics();
+    private final Map<Integer, Boolean> labelTextureAvailability = new HashMap<>();
+    private LabelDiagnosticsTracker labelStateTracker;
+    private boolean labelBlendEnabled;
+    private boolean labelDepthTestEnabled;
+    private int labelProgramId;
 
     // Viewport dimensions -- updated in onSurfaceChanged, used by the 2D label pass.
     private int viewportW = 1, viewportH = 1;
@@ -133,6 +142,10 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     private boolean ready;
 
     private static final class ScreenLabel {
+        final String id;
+        final String kind;
+        final String name;
+        final String eligibility;
         final MeshRenderer mesh;
         final int textureId;
         final float aspect;
@@ -140,7 +153,19 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         final float offsetY;
 
         ScreenLabel(
-                MeshRenderer mesh, int textureId, float aspect, float halfHeight, float offsetY) {
+                String id,
+                String kind,
+                String name,
+                String eligibility,
+                MeshRenderer mesh,
+                int textureId,
+                float aspect,
+                float halfHeight,
+                float offsetY) {
+            this.id = id;
+            this.kind = kind;
+            this.name = name;
+            this.eligibility = eligibility;
             this.mesh = mesh;
             this.textureId = textureId;
             this.aspect = aspect;
@@ -149,8 +174,19 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private static final class LabelDiagnostics {
+        int starLabelsAdded;
+        int faintStarsWithoutLabels;
+        int unnamedStarsWithoutLabels;
+    }
+
     public SkyRenderer(Context context) {
         this.context = context;
+        labelDiagnosticsEnabled =
+                (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (labelDiagnosticsEnabled) {
+            labelStateTracker = new LabelDiagnosticsTracker(message -> Log.d(TAG, message));
+        }
     }
 
     public TouchController getTouchController() { return touchController; }
@@ -187,6 +223,7 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         try {
             ready = false;
+            labelTextureAvailability.clear();
             // Clean up any stale GPU resources from previous context
             for (ObservableObjectEntry entry : objectEntries) {
                 entry.bodyMesh.cleanup();
@@ -306,8 +343,22 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
                 CelestialObject star = obj.getTarget();
                 if (star.getVisualMagnitude() <= 2.5
                         && !star.getName().startsWith("HIP ")) {
-                    addExtraLabel(star.getName(), obj.getPosition(), 0.022f, -0.035f,
+                    if (labelDiagnosticsEnabled) labelDiagnostics.starLabelsAdded++;
+                    addExtraLabel(
+                            "star:" + star.getCatalogIdentifier(),
+                            "star",
+                            star.getName(),
+                            "named and magnitude <= 2.5",
+                            obj.getPosition(),
+                            0.022f,
+                            -0.035f,
                             SkyPalette.BRIGHT_STAR_LABEL);
+                } else if (labelDiagnosticsEnabled) {
+                    if (star.getVisualMagnitude() > 2.5) {
+                        labelDiagnostics.faintStarsWithoutLabels++;
+                    } else {
+                        labelDiagnostics.unnamedStarsWithoutLabels++;
+                    }
                 }
                 continue;
             }
@@ -320,6 +371,17 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
             starFieldMesh.uploadStarTriangles(starVertices);
         }
         buildConstellationGeometry(snapshot.getConstellations());
+        if (labelDiagnosticsEnabled) {
+            Log.d(TAG, "label eligibility snapshot starEligible="
+                    + labelDiagnostics.starLabelsAdded
+                    + " starIneligibleMagnitude="
+                    + labelDiagnostics.faintStarsWithoutLabels
+                    + " starIneligibleUnnamed="
+                    + labelDiagnostics.unnamedStarsWithoutLabels);
+            labelDiagnostics.starLabelsAdded = 0;
+            labelDiagnostics.faintStarsWithoutLabels = 0;
+            labelDiagnostics.unnamedStarsWithoutLabels = 0;
+        }
         // Sort by draw priority so higher-priority objects (e.g. Moon)
         // are drawn last and appear on top when overlapping.
         objectEntries.sort(Comparator.comparingInt(e -> e.drawPriority));
@@ -411,7 +473,10 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 
         for (ObservableConstellation constellation : constellations) {
             addExtraLabel(
+                    "constellation:" + constellation.getDefinition().getAbbreviation(),
+                    "constellation",
                     constellation.getDefinition().getLatinName(),
+                    "constellation label",
                     constellation.getLabelPosition(),
                     0.026f,
                     -0.045f,
@@ -428,7 +493,10 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     }
 
     private void addExtraLabel(
+            String id,
+            String kind,
             String name,
+            String eligibility,
             com.skyobservatory.api.SkyCoordinate position,
             float halfHeight,
             float offsetY,
@@ -440,7 +508,15 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         mesh.modelMatrix.set(14, (float) (position.getZ() * WORLD_SCALE));
         int textureId = resources.getOrCreateLabelTexture(name, labelColor);
         extraLabels.add(new ScreenLabel(
-                mesh, textureId, resources.getLabelAspect(name), halfHeight, offsetY));
+                id,
+                kind,
+                name,
+                eligibility,
+                mesh,
+                textureId,
+                resources.getLabelAspect(name),
+                halfHeight,
+                offsetY));
     }
 
     private void cleanupSupplementalMeshes() {
@@ -717,6 +793,12 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         GLES30.glUseProgram(shaders.labelProgram);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glUniform1i(shaders.labelTex, 0);
+        if (labelDiagnosticsEnabled) {
+            labelBlendEnabled = GLES30.glIsEnabled(GLES30.GL_BLEND);
+            labelDepthTestEnabled = GLES30.glIsEnabled(GLES30.GL_DEPTH_TEST);
+            GLES30.glGetIntegerv(GLES30.GL_CURRENT_PROGRAM, labelProgramState, 0);
+            labelProgramId = labelProgramState[0];
+        }
 
         // Labels follow the device roll so their text stays upright on screen.
         float labelRoll = (sensorController != null && sensorController.hasOrientation())
@@ -725,8 +807,7 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         GLES30.glUniform1f(shaders.labelAspect,
                 viewportH > 0 ? (float) viewportW / (float) viewportH : 1f);
 
-        float viewportAspect = viewportH > 0 ? (float) viewportW / (float) viewportH : 1f;
-        occupiedLabelCount = 0;
+        if (labelDiagnosticsEnabled) labelStateTracker.beginFrame();
 
         // Aspect ratio correction: NDC x spans [-1,+1] across the screen width,
         // NDC y spans [-1,+1] across the screen height.  To make the label quad
@@ -738,126 +819,170 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
             float wx = entry.bodyMesh.modelMatrix.get(12);
             float wy = entry.bodyMesh.modelMatrix.get(13);
             float wz = entry.bodyMesh.modelMatrix.get(14);
-
-            // Project body centre through VP to clip space.
-            float[] vpa = vp.floatArray();
-            // Column-major: clip = VP * worldPos
-            float cx = vpa[0]*wx + vpa[4]*wy + vpa[8]*wz  + vpa[12];
-            float cy = vpa[1]*wx + vpa[5]*wy + vpa[9]*wz  + vpa[13];
-            float cw = vpa[3]*wx + vpa[7]*wy + vpa[11]*wz + vpa[15];
-
-            // Skip objects behind the camera or exactly at the camera.
-            if (cw <= 0f) continue;
-
-            float ndcX = cx / cw;
-            float ndcY = cy / cw;
-
-            // Skip objects whose projected centre is well outside the screen.
-            if (ndcX < -1.5f || ndcX > 1.5f || ndcY < -1.5f || ndcY > 1.5f) continue;
-
-            // Label half-extents: height is fixed in NDC; width is scaled by
-            // the label's bitmap aspect ratio and then corrected for screen aspect.
-            float halfH = LABEL_NDC_HALF_H;
-            float halfW = halfH * entry.labelAspect * invAspect;
-            if (!acceptLabel(
-                    ndcX, ndcY, halfW, halfH, LABEL_NDC_OFFSET_Y,
-                    labelRoll, viewportAspect)) {
-                continue;
-            }
-
-            GLES30.glUniform2f(shaders.labelNdcCenter,  ndcX, ndcY);
-            GLES30.glUniform1f(shaders.labelNdcOffsetY, LABEL_NDC_OFFSET_Y);
-            GLES30.glUniform1f(shaders.labelNdcHalfW,   halfW);
-            GLES30.glUniform1f(shaders.labelNdcHalfH,   halfH);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, entry.labelTextureId);
-            entry.labelMesh.draw();
+            drawScreenLabel(
+                    entry.labelId,
+                    "object",
+                    entry.displayName,
+                    "object label configured",
+                    entry.labelMesh,
+                    entry.labelTextureId,
+                    entry.labelAspect,
+                    LABEL_NDC_HALF_H,
+                    LABEL_NDC_OFFSET_Y,
+                    wx,
+                    wy,
+                    wz,
+                    vp,
+                    invAspect);
         }
         for (ScreenLabel label : extraLabels) {
-            drawScreenLabel(label.mesh, label.textureId, label.aspect,
-                    label.halfHeight, label.offsetY, vp, invAspect,
-                    labelRoll, viewportAspect);
+            float wx = label.mesh.modelMatrix.get(12);
+            float wy = label.mesh.modelMatrix.get(13);
+            float wz = label.mesh.modelMatrix.get(14);
+            drawScreenLabel(
+                    label.id,
+                    label.kind,
+                    label.name,
+                    label.eligibility,
+                    label.mesh,
+                    label.textureId,
+                    label.aspect,
+                    label.halfHeight,
+                    label.offsetY,
+                    wx,
+                    wy,
+                    wz,
+                    vp,
+                    invAspect);
         }
+        if (labelDiagnosticsEnabled) labelStateTracker.endFrame();
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glDepthMask(true);
     }
 
     private void drawScreenLabel(
+            String id,
+            String kind,
+            String name,
+            String eligibility,
             MeshRenderer mesh,
             int textureId,
             float labelAspect,
             float halfHeight,
             float offsetY,
+            float wx,
+            float wy,
+            float wz,
             Matrix4 vp,
-            float invAspect,
-            float labelRoll,
-            float viewportAspect) {
-        float wx = mesh.modelMatrix.get(12);
-        float wy = mesh.modelMatrix.get(13);
-        float wz = mesh.modelMatrix.get(14);
-        float[] vpa = vp.floatArray();
-        float cx = vpa[0] * wx + vpa[4] * wy + vpa[8] * wz + vpa[12];
-        float cy = vpa[1] * wx + vpa[5] * wy + vpa[9] * wz + vpa[13];
-        float cw = vpa[3] * wx + vpa[7] * wy + vpa[11] * wz + vpa[15];
-        if (cw <= 0f) return;
+            float invAspect) {
+        LabelProjection.project(vp, wx, wy, wz, labelClipCoordinates);
+        float cx = labelClipCoordinates[0];
+        float cy = labelClipCoordinates[1];
+        float cz = labelClipCoordinates[2];
+        float cw = labelClipCoordinates[3];
         float ndcX = cx / cw;
         float ndcY = cy / cw;
-        if (ndcX < -1.5f || ndcX > 1.5f || ndcY < -1.5f || ndcY > 1.5f) return;
-        float halfWidth = halfHeight * labelAspect * invAspect;
-        if (!acceptLabel(
-                ndcX, ndcY, halfWidth, halfHeight, offsetY, labelRoll, viewportAspect)) {
+        float ndcZ = cz / cw;
+
+        String visibilityRejection =
+                LabelProjection.visibilityRejection(cw, ndcX, ndcY);
+        if (visibilityRejection != null) {
+            if (labelDiagnosticsEnabled) {
+                recordLabelState(
+                        id, kind, name, eligibility, visibilityRejection,
+                        cx, cy, cz, cw, ndcX, ndcY, ndcZ,
+                        textureId, mesh, false, false,
+                        GLES30.GL_NO_ERROR, GLES30.GL_NO_ERROR);
+            }
             return;
         }
+        float halfWidth = halfHeight * labelAspect * invAspect;
         GLES30.glUniform2f(shaders.labelNdcCenter, ndcX, ndcY);
         GLES30.glUniform1f(shaders.labelNdcOffsetY, offsetY);
         GLES30.glUniform1f(shaders.labelNdcHalfW, halfWidth);
         GLES30.glUniform1f(shaders.labelNdcHalfH, halfHeight);
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId);
+        boolean meshAvailable = mesh.isInitialized();
+        int glErrorBeforeDraw = labelDiagnosticsEnabled
+                ? GLES30.glGetError() : GLES30.GL_NO_ERROR;
         mesh.draw();
+        int glErrorAfterDraw = labelDiagnosticsEnabled
+                ? GLES30.glGetError() : GLES30.GL_NO_ERROR;
+        if (labelDiagnosticsEnabled) {
+            String outcome = meshAvailable ? "DRAW_SUBMITTED" : "DRAW_NOT_SUBMITTED";
+            if (!Float.isFinite(ndcX) || !Float.isFinite(ndcY) || !Float.isFinite(ndcZ)) {
+                outcome += "_NON_FINITE";
+            }
+            recordLabelState(
+                    id, kind, name, eligibility, outcome,
+                    cx, cy, cz, cw, ndcX, ndcY, ndcZ,
+                    textureId,
+                    mesh,
+                    meshAvailable,
+                    meshAvailable
+                            && glErrorBeforeDraw == GLES30.GL_NO_ERROR
+                            && glErrorAfterDraw == GLES30.GL_NO_ERROR,
+                    glErrorBeforeDraw,
+                    glErrorAfterDraw);
+        }
     }
 
-    private boolean acceptLabel(
+    private void recordLabelState(
+            String id,
+            String kind,
+            String name,
+            String eligibility,
+            String outcome,
+            float clipX,
+            float clipY,
+            float clipZ,
+            float clipW,
             float ndcX,
             float ndcY,
-            float halfWidth,
-            float halfHeight,
-            float offsetY,
-            float roll,
-            float aspect) {
-        float signedCos = (float) Math.cos(roll);
-        float signedSin = (float) Math.sin(roll);
-        float centerX = ndcX * aspect - signedSin * offsetY;
-        float centerY = ndcY + signedCos * offsetY;
-        float pixelHalfWidth = halfWidth * aspect;
-        float cos = Math.abs(signedCos);
-        float sin = Math.abs(signedSin);
-        float extentX = cos * pixelHalfWidth + sin * halfHeight + 0.012f;
-        float extentY = sin * pixelHalfWidth + cos * halfHeight + 0.012f;
-        float left = centerX - extentX;
-        float right = centerX + extentX;
-        float bottom = centerY - extentY;
-        float top = centerY + extentY;
+            float ndcZ,
+            int textureId,
+            MeshRenderer mesh,
+            boolean drawSubmitted,
+            boolean drawSubmissionSuccessful,
+            int glErrorBeforeDraw,
+            int glErrorAfterDraw) {
+        if (!labelDiagnosticsEnabled) return;
+        labelStateTracker.record(
+                id,
+                kind,
+                name,
+                true,
+                eligibility,
+                outcome,
+                clipX,
+                clipY,
+                clipZ,
+                clipW,
+                ndcX,
+                ndcY,
+                ndcZ,
+                viewportW,
+                viewportH,
+                labelBlendEnabled,
+                labelDepthTestEnabled,
+                labelProgramId,
+                isLabelTextureAvailable(textureId),
+                mesh.isInitialized(),
+                drawSubmitted,
+                drawSubmissionSuccessful,
+                glErrorBeforeDraw,
+                glErrorAfterDraw);
+    }
 
-        for (int i = 0; i < occupiedLabelCount; i++) {
-            int offset = i * 4;
-            if (left < occupiedLabelBounds[offset + 2]
-                    && right > occupiedLabelBounds[offset]
-                    && bottom < occupiedLabelBounds[offset + 3]
-                    && top > occupiedLabelBounds[offset + 1]) {
-                return false;
-            }
+    private boolean isLabelTextureAvailable(int textureId) {
+        if (textureId == 0) return false;
+        Boolean available = labelTextureAvailability.get(textureId);
+        if (available == null) {
+            available = GLES30.glIsTexture(textureId);
+            labelTextureAvailability.put(textureId, available);
         }
-
-        int offset = occupiedLabelCount * 4;
-        if (offset + 4 > occupiedLabelBounds.length) {
-            occupiedLabelBounds = Arrays.copyOf(occupiedLabelBounds, occupiedLabelBounds.length * 2);
-        }
-        occupiedLabelBounds[offset] = left;
-        occupiedLabelBounds[offset + 1] = bottom;
-        occupiedLabelBounds[offset + 2] = right;
-        occupiedLabelBounds[offset + 3] = top;
-        occupiedLabelCount++;
-        return true;
+        return available;
     }
 
     /**
