@@ -4,6 +4,8 @@ import com.skyobservatory.api.AstroException;
 import com.skyobservatory.api.AstroTime;
 import com.skyobservatory.api.CameraOrientation;
 import com.skyobservatory.api.CelestialObject;
+import com.skyobservatory.api.Constellation;
+import com.skyobservatory.api.ConstellationCatalog;
 import com.skyobservatory.api.EphemerisResult;
 import com.skyobservatory.api.HorizontalCoordinate;
 import com.skyobservatory.api.ObservableObject;
@@ -21,6 +23,9 @@ import com.skyobservatory.engine.validation.InputValidator;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -85,6 +90,36 @@ public class DefaultAstroEngineTest {
     }
 
     @Test
+    public void createSnapshotPropagatesStarsAndClassifiesThemAgainstConstellationBoundaries()
+            throws Exception {
+        List<Constellation> constellations = loadConstellations();
+        CelestialObject sirius = CelestialObject.star(
+                "HIP 32349", "Sirius", "9Alp CMa",
+                101.287481, -16.716116, -546.01, -1223.08, 2000.0, -1.44);
+
+        SkySnapshot snapshot = engine.createSnapshot(
+                Collections.singletonList(sirius), constellations, observer, time);
+
+        assertEquals(1, snapshot.getObjectCount());
+        assertEquals("CMa",
+                snapshot.getObjects().get(0).getConstellationAbbreviation());
+        assertEquals(88, snapshot.getConstellations().size());
+        assertEquals(5, snapshot.getConstellations().get(0).getLineFigures().size());
+    }
+
+    @Test
+    public void starEphemerisReturnsCatalogMagnitudeWithoutSolarDiameter() throws AstroException {
+        CelestialObject star = CelestialObject.star(
+                "HIP 91262", "Vega", "3Alp Lyr",
+                279.2347, 38.7837, 201.02, 287.46, 2000.0, 0.03);
+
+        EphemerisResult result = engine.calculateEphemeris(star, observer, time);
+
+        assertEquals(0.03, result.getVisualMagnitude(), 0.0);
+        assertFalse(result.hasApparentDiameter());
+    }
+
+    @Test
     public void objectsInSnapshotHaveVisibilityAboveHorizon() throws AstroException {
         List<CelestialObject> targets = Arrays.asList(CelestialObject.sun());
         SkySnapshot snapshot = engine.createSnapshot(targets, observer, time);
@@ -134,5 +169,25 @@ public class DefaultAstroEngineTest {
     @Test(expected = ValidationException.class)
     public void createSnapshotThrowsOnEmptyTargets() throws AstroException {
         engine.createSnapshot(Collections.<CelestialObject>emptyList(), observer, time);
+    }
+
+    private static List<Constellation> loadConstellations() throws Exception {
+        try (InputStream metadata = openApiAsset("constellations.tsv");
+             InputStream boundaries = openApiAsset("constellation-boundaries.tsv");
+             InputStream lines = openApiAsset("constellation-lines.tsv")) {
+            return ConstellationCatalog.load(metadata, boundaries, lines);
+        }
+    }
+
+    private static InputStream openApiAsset(String name) throws Exception {
+        File[] candidates = {
+            new File("../api/src/main/assets", name),
+            new File("api/src/main/assets", name),
+            new File("src/main/assets", name)
+        };
+        for (File candidate : candidates) {
+            if (candidate.isFile()) return new FileInputStream(candidate);
+        }
+        throw new IllegalStateException("Cannot locate API test asset " + name);
     }
 }

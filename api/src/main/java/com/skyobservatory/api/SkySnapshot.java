@@ -34,6 +34,8 @@ import java.util.List;
  *   <li>The observer location ({@link Observer})</li>
  *   <li>All computed celestial objects with positions and visibility
  *       ({@link ObservableObject})</li>
+ *   <li>Projected constellation labels and traditional line figures
+ *       ({@link ObservableConstellation})</li>
  *   <li>An optional device orientation ({@link DeviceOrientation}) for
  *       sensor-driven rendering -- the SDK accepts orientation data but
  *       never accesses device sensors directly</li>
@@ -51,12 +53,15 @@ public final class SkySnapshot {
     private final Observer observer;
     private final DeviceOrientation orientation;
     private final List<ObservableObject> objects;
+    private final List<ObservableConstellation> constellations;
 
     private SkySnapshot(Builder builder) {
         this.time = builder.time;
         this.observer = builder.observer;
         this.orientation = builder.orientation;
         this.objects = Collections.unmodifiableList(new ArrayList<>(builder.objects));
+        this.constellations = Collections.unmodifiableList(
+                new ArrayList<>(builder.constellations));
     }
 
     /** Returns the observation time for this snapshot. */
@@ -78,6 +83,9 @@ public final class SkySnapshot {
      * each with its computed position and visibility state.
      */
     public List<ObservableObject> getObjects() { return objects; }
+
+    /** Returns the projected constellation names and line figures for this snapshot. */
+    public List<ObservableConstellation> getConstellations() { return constellations; }
 
     /**
      * Returns an unmodifiable list of only the objects that are currently
@@ -116,6 +124,7 @@ public final class SkySnapshot {
         return "SkySnapshot{time=" + time
                 + ", observer=" + observer
                 + ", objects=" + objects.size()
+                + ", constellations=" + constellations.size()
                 + ", visible=" + getVisibleObjectCount()
                 + "}";
     }
@@ -130,6 +139,7 @@ public final class SkySnapshot {
         private final AstroTime time;
         private final Observer observer;
         private final List<ObservableObject> objects;
+        private List<ObservableConstellation> constellations = Collections.emptyList();
         private DeviceOrientation orientation;
 
         /**
@@ -160,6 +170,20 @@ public final class SkySnapshot {
          */
         public Builder orientation(DeviceOrientation orientation) {
             this.orientation = orientation;
+            return this;
+        }
+
+        /** Sets projected constellation labels and line figures for this snapshot. */
+        public Builder constellations(List<ObservableConstellation> constellations) {
+            if (constellations == null) {
+                throw new IllegalArgumentException("constellations must not be null");
+            }
+            for (ObservableConstellation constellation : constellations) {
+                if (constellation == null) {
+                    throw new IllegalArgumentException("constellations must not contain null elements");
+                }
+            }
+            this.constellations = new ArrayList<>(constellations);
             return this;
         }
 

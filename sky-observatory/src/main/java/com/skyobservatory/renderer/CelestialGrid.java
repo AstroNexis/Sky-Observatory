@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * International Celestial Reference System (ICRS) / NASA-style full-sphere grid.
+ * J2000 equatorial full-sphere reference grid.
  *
  * Produces:
  *   - Declination circles  (-90deg to +90deg, every 15deg)
@@ -32,11 +32,12 @@ import java.util.List;
  * surrounded. Grid lines below the mathematical horizon are included and
  * clipped by the depth buffer, matching NASA planetarium / Stellarium behaviour.
  *
- * Coordinate mapping (ENU world space, X=east, Y=up, Z=south):
+ * Vertex mapping (J2000 equatorial frame):
  *   x =  cos(dec) * sin(ra)
  *   y =  sin(dec)
  *   z = -cos(dec) * cos(ra)
- * scaled to unit sphere radius R = 9.5 (inside sky dome at 200).
+ * The renderer transforms this frame to local ENU using each sky snapshot's
+ * observer and time. Vertices are scaled to radius R = 9.5.
  */
 public final class CelestialGrid {
 
@@ -54,7 +55,8 @@ public final class CelestialGrid {
         DECLINATION,
         RIGHT_ASCENSION,
         EQUATOR,
-        PRIME_MERIDIAN
+        PRIME_MERIDIAN,
+        ECLIPTIC
     }
 
     private static final float R          = 9.5f;
@@ -118,7 +120,30 @@ public final class CelestialGrid {
             lines.add(makeGridLine(verts, type));
         }
 
+        lines.add(buildEcliptic());
         return lines;
+    }
+
+    private GridLine buildEcliptic() {
+        // J2000 mean obliquity rotates the ecliptic plane into the equatorial grid.
+        final double obliquity = Math.toRadians(23.439291111);
+        float[] vertices = new float[SEGMENTS * 2 * 3];
+        int index = 0;
+        for (int i = 0; i < SEGMENTS; i++) {
+            double longitude1 = i * 2.0 * Math.PI / SEGMENTS;
+            double longitude2 = (i + 1) * 2.0 * Math.PI / SEGMENTS;
+            index = appendEclipticVertex(vertices, index, longitude1, obliquity);
+            index = appendEclipticVertex(vertices, index, longitude2, obliquity);
+        }
+        return makeGridLine(vertices, GridType.ECLIPTIC);
+    }
+
+    private static int appendEclipticVertex(
+            float[] vertices, int index, double longitude, double obliquity) {
+        vertices[index++] = (float) (R * Math.sin(longitude) * Math.cos(obliquity));
+        vertices[index++] = (float) (R * Math.sin(longitude) * Math.sin(obliquity));
+        vertices[index++] = (float) (-R * Math.cos(longitude));
+        return index;
     }
 
     /** Small cross marker at a celestial pole. */

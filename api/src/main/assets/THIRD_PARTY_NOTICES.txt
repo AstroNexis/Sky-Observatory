@@ -1,0 +1,23 @@
+HYG v4.4 star data subset
+-------------------------
+Copyright and attribution: David Nash / Astronexus, HYG Database contributors.
+Source: https://codeberg.org/astronexus/hyg
+Source version: HYG v4.4
+License: Creative Commons Attribution-ShareAlike 4.0 International.
+The bundled file is a filtered subset: HIP-identified rows with V <= 6.5,
+retaining HIP, names/designations, coordinates, proper motions, and V magnitude.
+See HYG-LICENSE.txt and https://creativecommons.org/licenses/by-sa/4.0/.
+
+d3-celestial constellation data
+-------------------------------
+Copyright (c) 2015, Olaf Frohn.
+Source: https://github.com/ofrohn/d3-celestial
+Commit: 7e720a3de062059d4c5400a379146a601d9010e0
+License: BSD 3-Clause. See D3-CELESTIAL-LICENSE.txt.
+
+Constellation boundaries and names
+----------------------------------
+IAU official 88-constellation system; Delporte (1930), Roman, N. G. (1987),
+CDS/VizieR VI/42: https://vizier.cfa.harvard.edu/viz-bin/cat/VI/42
+Boundary polygons are supplied as J2000 geometry by d3-celestial; the original
+CDS VI/42 table uses B1875 coordinates.

@@ -60,6 +60,9 @@ public class NativeAstroCalculator {
         if (target == null) {
             throw new NativeException("Target must not be null");
         }
+        if (!target.hasNaifId()) {
+            throw new NativeException("Native calculations only support NAIF solar-system targets");
+        }
         if (observer == null) {
             throw new NativeException("Observer must not be null");
         }

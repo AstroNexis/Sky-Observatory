@@ -30,6 +30,18 @@ public final class ShaderManager {
     public final int cardTex;
     public final int cardColor;
 
+    // Texture-free grid and constellation lines
+    public final int lineProgram;
+    public final int lineMvp;
+    public final int lineColor;
+
+    // Soft, texture-free star sprites
+    public final int starProgram;
+    public final int starMvp;
+    public final int starBrightColor;
+    public final int starFaintColor;
+    public final int starGlowColor;
+
     // Celestial body (textured sphere)
     public final int bodyProgram;
     public final int bodyMvp;
@@ -71,6 +83,8 @@ public final class ShaderManager {
     public ShaderManager() {
         skyProgram     = ShaderLoader.createProgram(ShaderSources.SKY_VERTEX,      ShaderSources.SKY_FRAGMENT);
         cardinalProgram = ShaderLoader.createProgram(ShaderSources.CARDINAL_VERTEX, ShaderSources.CARDINAL_FRAGMENT);
+        lineProgram    = ShaderLoader.createProgram(ShaderSources.LINE_VERTEX, ShaderSources.LINE_FRAGMENT);
+        starProgram    = ShaderLoader.createProgram(ShaderSources.STAR_VERTEX, ShaderSources.STAR_FRAGMENT);
         bodyProgram    = ShaderLoader.createProgram(ShaderSources.BODY_VERTEX,      ShaderSources.BODY_FRAGMENT);
         moonProgram    = ShaderLoader.createProgram(ShaderSources.MOON_VERTEX,     ShaderSources.MOON_FRAGMENT);
         labelProgram   = ShaderLoader.createProgram(ShaderSources.LABEL_VERTEX,     ShaderSources.LABEL_FRAGMENT);
@@ -83,6 +97,14 @@ public final class ShaderManager {
         cardMvp   = GLES30.glGetUniformLocation(cardinalProgram, "uMvpMatrix");
         cardTex   = GLES30.glGetUniformLocation(cardinalProgram, "uTexture");
         cardColor = GLES30.glGetUniformLocation(cardinalProgram, "uColor");
+
+        lineMvp = GLES30.glGetUniformLocation(lineProgram, "uMvpMatrix");
+        lineColor = GLES30.glGetUniformLocation(lineProgram, "uColor");
+
+        starMvp = GLES30.glGetUniformLocation(starProgram, "uMvpMatrix");
+        starBrightColor = GLES30.glGetUniformLocation(starProgram, "uBrightColor");
+        starFaintColor = GLES30.glGetUniformLocation(starProgram, "uFaintColor");
+        starGlowColor = GLES30.glGetUniformLocation(starProgram, "uGlowColor");
 
         bodyMvp = GLES30.glGetUniformLocation(bodyProgram, "uMvpMatrix");
         bodyTex = GLES30.glGetUniformLocation(bodyProgram, "uTexture");
