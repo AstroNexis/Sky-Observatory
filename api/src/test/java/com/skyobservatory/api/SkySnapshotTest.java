@@ -19,6 +19,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -39,6 +40,33 @@ public class SkySnapshotTest {
         assertEquals(time, snapshot.getTime());
         assertEquals(observer, snapshot.getObserver());
         assertEquals(objects, snapshot.getObjects());
+    }
+
+    @Test
+    public void builder_withConstellationsCopiesAndExposesImmutableList() {
+        ObservableConstellation constellation = makeObservableConstellation();
+        List<ObservableConstellation> constellations =
+                new ArrayList<>(Collections.singletonList(constellation));
+        SkySnapshot snapshot = new SkySnapshot.Builder(
+                AstroTime.j2000(), new Observer(0.0, 0.0, 0.0), createSampleObjects())
+                .constellations(constellations)
+                .build();
+        constellations.clear();
+
+        assertEquals(Collections.singletonList(constellation), snapshot.getConstellations());
+        assertThrows(UnsupportedOperationException.class,
+                () -> snapshot.getConstellations().add(constellation));
+        assertTrue(snapshot.toString().contains("constellations=1"));
+    }
+
+    @Test
+    public void builder_constellationsRejectsNullListAndNullEntry() {
+        SkySnapshot.Builder builder = new SkySnapshot.Builder(
+                AstroTime.j2000(), new Observer(0.0, 0.0, 0.0), createSampleObjects());
+
+        assertThrows(IllegalArgumentException.class, () -> builder.constellations(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> builder.constellations(Arrays.asList((ObservableConstellation) null)));
     }
 
     @Test
@@ -151,6 +179,25 @@ public class SkySnapshotTest {
         return Arrays.asList(
                 makeObject(0.0, 45.0, VisibilityState.VISIBLE),
                 makeObject(180.0, -20.0, VisibilityState.BELOW_HORIZON));
+    }
+
+    private static ObservableConstellation makeObservableConstellation() {
+        List<EquatorialCoordinates> boundary = Arrays.asList(
+                new EquatorialCoordinates(0.0, 0.0),
+                new EquatorialCoordinates(1.0, 0.0),
+                new EquatorialCoordinates(0.0, 1.0));
+        Constellation definition = new Constellation(
+                "Ori",
+                "Orion",
+                "Orionis",
+                "Hunter",
+                new EquatorialCoordinates(80.0, 0.0),
+                Collections.singletonList(boundary),
+                Collections.emptyList());
+        SkyCoordinate position = new SkyCoordinate(
+                new HorizontalCoordinate(0.0, 0.0),
+                new CartesianCoordinate(0.0, 1.0, 0.0));
+        return new ObservableConstellation(definition, position, Collections.emptyList());
     }
 
     private static ObservableObject makeObject(double az, double alt, VisibilityState v) {
