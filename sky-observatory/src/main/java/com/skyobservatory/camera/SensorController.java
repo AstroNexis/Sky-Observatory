@@ -153,8 +153,8 @@ public class SensorController implements SensorEventListener {
         float cosRoll = ux * gx + uy * gy + uz * gz;
         float roll = (float) Math.atan2(sinRoll, cosRoll);
 
-        // Snap to the nearest quarter turn so labels only read horizontally or
-        // vertically. Text rotates opposite to the device's roll so it stays upright.
+        // The shader applies this angle in screen-space NDC to align label-up
+        // with projected gravity-up.
         return snapLabelRoll(roll);
     }
 
@@ -162,7 +162,7 @@ public class SensorController implements SensorEventListener {
         final float quarterTurn = (float) (Math.PI / 2.0);
         float snapped = Math.copySign(
                 Math.round(Math.abs(roll) / quarterTurn) * quarterTurn, roll);
-        return -snapped;
+        return snapped;
     }
 
     @Override

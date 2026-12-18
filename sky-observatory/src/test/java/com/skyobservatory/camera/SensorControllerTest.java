@@ -8,12 +8,34 @@ import static org.junit.Assert.assertTrue;
 public class SensorControllerTest {
 
     @Test
-    public void labelRollSnapsSymmetricallyAtHalfQuarterTurns() {
+    public void labelRollSnapsSymmetricallyInShaderCoordinates() {
         float halfQuarterTurn = (float) (Math.PI / 4.0);
         float quarterTurn = (float) (Math.PI / 2.0);
 
-        assertEquals(-quarterTurn, SensorController.snapLabelRoll(halfQuarterTurn), 1e-6f);
-        assertEquals(quarterTurn, SensorController.snapLabelRoll(-halfQuarterTurn), 1e-6f);
+        assertEquals(quarterTurn, SensorController.snapLabelRoll(halfQuarterTurn), 1e-6f);
+        assertEquals(-quarterTurn, SensorController.snapLabelRoll(-halfQuarterTurn), 1e-6f);
+    }
+
+    @Test
+    public void landscapeLabelRollFollowsBothDisplayRotationDirections() {
+        float quarterTurn = (float) (Math.PI / 2.0);
+        float[] portraitMatrix = {
+                1f, 0f, 0f,
+                0f, 0f, -1f,
+                0f, 1f, 0f
+        };
+        assertLabelRollForDisplayRotation(
+                portraitMatrix, android.view.Surface.ROTATION_0, 0f);
+
+        float[] landscapeSensorMatrix = {
+                -1f, 0f, 0f,
+                0f, 0f, -1f,
+                0f, -1f, 0f
+        };
+        assertLabelRollForDisplayRotation(
+                landscapeSensorMatrix, android.view.Surface.ROTATION_90, quarterTurn);
+        assertLabelRollForDisplayRotation(
+                landscapeSensorMatrix, android.view.Surface.ROTATION_270, -quarterTurn);
     }
 
     @Test
@@ -271,7 +293,7 @@ public class SensorControllerTest {
         SensorController.calculateLabelRollRadians(
                 new float[]{0f, -1f, 0f, 0f, 0f, -1f},
                 previousGravityUp, previousForward);
-        assertEquals((float) -Math.PI, SensorController.calculateLabelRollRadians(
+        assertEquals((float) Math.PI, SensorController.calculateLabelRollRadians(
                 new float[]{0f, 0f, -1f, 0f, -1f, 0f},
                 previousGravityUp, previousForward), 1e-6f);
     }
@@ -279,8 +301,8 @@ public class SensorControllerTest {
     @Test
     public void labelRollUsesDeadZoneAtAndAroundPoleThreshold() {
         assertPoleThreshold(0.499f, 0f);
-        assertPoleThreshold(0.5f, (float) -Math.PI);
-        assertPoleThreshold(0.501f, (float) -Math.PI);
+        assertPoleThreshold(0.5f, (float) Math.PI);
+        assertPoleThreshold(0.501f, (float) Math.PI);
     }
 
     @Test
@@ -396,6 +418,17 @@ public class SensorControllerTest {
                 0f, fy, fz,
                 0f, -projectedGravity, -fy
         };
+
+        assertEquals(expectedRoll, SensorController.calculateLabelRollRadians(
+                orientation, new float[3], new float[3]), 1e-6f);
+    }
+
+    private static void assertLabelRollForDisplayRotation(
+            float[] sensorMatrix, int displayRotation, float expectedRoll) {
+        float[] displayMatrix = new float[9];
+        SensorController.remapMatrixForDisplay(sensorMatrix, displayRotation, displayMatrix);
+        float[] orientation = new float[6];
+        SensorController.extractCameraOrientation(displayMatrix, orientation);
 
         assertEquals(expectedRoll, SensorController.calculateLabelRollRadians(
                 orientation, new float[3], new float[3]), 1e-6f);
