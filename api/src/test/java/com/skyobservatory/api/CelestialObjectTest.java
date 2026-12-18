@@ -147,4 +147,63 @@ public class CelestialObjectTest {
         CelestialObject sun = CelestialObject.sun();
         assertTrue(sun.equals(sun));
     }
+
+    @Test
+    public void starFactoryRetainsCatalogAstrometryAndIdentity() {
+        CelestialObject star = CelestialObject.star(
+                "HIP 32349",
+                "Sirius",
+                "9Alp CMa",
+                101.2872,
+                -16.7161,
+                -546.01,
+                -1223.08,
+                2000.0,
+                -1.44);
+
+        assertTrue(star.isStar());
+        assertFalse(star.hasNaifId());
+        assertEquals(0, star.getNaifId());
+        assertEquals("HIP 32349", star.getCatalogIdentifier());
+        assertEquals("9Alp CMa", star.getDesignation());
+        assertEquals(101.2872, star.getCatalogCoordinates().getRightAscensionDegrees(), 0.0);
+        assertEquals(-16.7161, star.getCatalogCoordinates().getDeclinationDegrees(), 0.0);
+        assertEquals(-546.01, star.getProperMotionRaMasPerYear(), 0.0);
+        assertEquals(-1223.08, star.getProperMotionDecMasPerYear(), 0.0);
+        assertEquals(2000.0, star.getReferenceEpochYear(), 0.0);
+        assertEquals(-1.44, star.getVisualMagnitude(), 0.0);
+        assertTrue(star.toString().contains("HIP 32349"));
+    }
+
+    @Test
+    public void starFactoryPreservesUnavailableProperMotionAsUnknown() {
+        CelestialObject star = CelestialObject.star(
+                "HIP 2", "Star", null, 0.0, 90.0, null, null, 2000.0, 5.0);
+
+        assertNull(star.getProperMotionRaMasPerYear());
+        assertNull(star.getProperMotionDecMasPerYear());
+        assertNull(star.getDesignation());
+        assertNull(star.getAssetName());
+        assertEquals(5.0, star.getVisualMagnitude(), 0.0);
+    }
+
+    @Test
+    public void starFactoryRejectsInvalidCatalogData() {
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star(null, "Star", null, 0, 0, null, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", null, null, 0, 0, null, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 360, 0, null, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 0, 91, null, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 0, 0, Double.NaN, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 0, 0, null, Double.NaN, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 0, 0, null, null, Double.NaN, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("HIP 1", "Star", null, 0, 0, null, null, 2000, Double.POSITIVE_INFINITY));
+    }
 }

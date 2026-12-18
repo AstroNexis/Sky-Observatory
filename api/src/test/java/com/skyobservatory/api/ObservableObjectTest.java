@@ -20,6 +20,8 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class ObservableObjectTest {
@@ -135,6 +137,30 @@ public class ObservableObjectTest {
         assertNotNull(ObservableObject.ObjectCategory.valueOf("CONSTELLATION"));
         assertNotNull(ObservableObject.ObjectCategory.valueOf("SOLAR_SYSTEM_BODY"));
         assertNotNull(ObservableObject.ObjectCategory.valueOf("UNKNOWN"));
+    }
+
+    @Test
+    public void constellationMembershipIsRetainedAndAffectsIdentity() {
+        CelestialObject star = CelestialObject.star(
+                "HIP 1", "Star", null, 0.0, 0.0, null, null, 2000.0, 5.0);
+        ObservableObject inLyra = new ObservableObject(
+                star, position(), VisibilityState.VISIBLE,
+                ObservableObject.ObjectCategory.STAR, "Lyr");
+        ObservableObject inOrion = new ObservableObject(
+                star, position(), VisibilityState.VISIBLE,
+                ObservableObject.ObjectCategory.STAR, "Ori");
+        ObservableObject unclassified = new ObservableObject(
+                star, position(), VisibilityState.VISIBLE,
+                ObservableObject.ObjectCategory.STAR);
+
+        assertEquals("Lyr", inLyra.getConstellationAbbreviation());
+        assertNull(unclassified.getConstellationAbbreviation());
+        assertFalse(inLyra.equals(inOrion));
+        assertFalse(inLyra.equals(unclassified));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ObservableObject(
+                        star, position(), VisibilityState.VISIBLE,
+                        ObservableObject.ObjectCategory.STAR, ""));
     }
 
     private static ObservableObject makeSunObj(double az, double alt, VisibilityState v, ObservableObject.ObjectCategory cat) {

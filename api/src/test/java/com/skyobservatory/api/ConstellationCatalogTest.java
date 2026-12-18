@@ -2,15 +2,21 @@ package com.skyobservatory.api;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class ConstellationCatalogTest {
@@ -31,6 +37,9 @@ public class ConstellationCatalogTest {
                 constellations, 279.2347, 38.7837).getAbbreviation());
         assertEquals("CMa", ConstellationCatalog.identify(
                 constellations, 101.2872, -16.7161).getAbbreviation());
+        assertNull(ConstellationCatalog.identify(Collections.emptyList(), 0.0, 0.0));
+        assertThrows(UnsupportedOperationException.class,
+                () -> constellations.add(constellations.get(0)));
     }
 
     @Test
@@ -48,12 +57,49 @@ public class ConstellationCatalogTest {
         assertEquals("Andromedae", andromeda.getGenitive());
     }
 
+    @Test
+    public void rejectsMalformedConstellationCatalogInputs() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ConstellationCatalog.load(null, input("header\n"), input("header\n")));
+        assertThrows(IOException.class,
+                () -> ConstellationCatalog.load(input(""), input("header\n"), input("header\n")));
+        assertThrows(IOException.class, () -> ConstellationCatalog.load(
+                input("header\nLyr\tLyra\tLyrae\tLyre\t279\t38\n"
+                        + "Lyr\tLyra\tLyrae\tLyre\t279\t38\n"),
+                input("header\n"),
+                input("header\n")));
+        assertThrows(IOException.class, () -> ConstellationCatalog.load(
+                input("header\nLyr\tLyra\tLyrae\tLyre\tnot-a-number\t38\n"),
+                input("header\n"),
+                input("header\n")));
+        assertThrows(IOException.class, () -> ConstellationCatalog.load(
+                metadata(),
+                input("header\nUnknown\t0,0;1,0;0,1\n"),
+                input("header\n")));
+        assertThrows(IOException.class, () -> ConstellationCatalog.load(
+                metadata(),
+                input("header\nLyr\t0,0;1,0\n"),
+                input("header\n")));
+        assertThrows(IOException.class, () -> ConstellationCatalog.load(
+                metadata(),
+                input("header\nLyr\t0,0;1,0;0,1\n"),
+                input("header\nLyr\t0,0\n")));
+    }
+
     private static List<Constellation> loadCatalog() throws Exception {
         try (InputStream metadata = openAsset("constellations.tsv");
              InputStream boundaries = openAsset("constellation-boundaries.tsv");
              InputStream lines = openAsset("constellation-lines.tsv")) {
             return ConstellationCatalog.load(metadata, boundaries, lines);
         }
+    }
+
+    private static InputStream input(String value) {
+        return new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static InputStream metadata() {
+        return input("header\nLyr\tLyra\tLyrae\tLyre\t279\t38\n");
     }
 
     private static InputStream openAsset(String name) throws Exception {

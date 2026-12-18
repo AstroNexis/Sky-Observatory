@@ -171,6 +171,24 @@ public class DefaultAstroEngineTest {
         engine.createSnapshot(Collections.<CelestialObject>emptyList(), observer, time);
     }
 
+    @Test(expected = ValidationException.class)
+    public void createSnapshotThrowsOnNullConstellationList() throws AstroException {
+        engine.createSnapshot(
+                Collections.singletonList(CelestialObject.sun()),
+                null,
+                observer,
+                time);
+    }
+
+    @Test(expected = ValidationException.class)
+    public void createSnapshotThrowsOnNullConstellationEntry() throws AstroException {
+        engine.createSnapshot(
+                Collections.singletonList(CelestialObject.sun()),
+                Collections.singletonList(null),
+                observer,
+                time);
+    }
+
     private static List<Constellation> loadConstellations() throws Exception {
         try (InputStream metadata = openApiAsset("constellations.tsv");
              InputStream boundaries = openApiAsset("constellation-boundaries.tsv");

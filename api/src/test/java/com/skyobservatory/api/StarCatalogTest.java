@@ -2,15 +2,19 @@ package com.skyobservatory.api;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class StarCatalogTest {
@@ -50,6 +54,39 @@ public class StarCatalogTest {
         assertNull(CelestialObject.fromNaifId(0));
     }
 
+    @Test
+    public void blankNamesAndProperMotionsRemainExplicitlyUnknown() throws Exception {
+        List<CelestialObject> stars = StarCatalog.load(input(
+                "hip\tname\tdesignation\tra\tdec\tpmra\tpmdec\tmag\n"
+                        + "1\t\t\t0\t0\t\t\t5\n"));
+
+        assertEquals(1, stars.size());
+        assertEquals("HIP 1", stars.get(0).getName());
+        assertNull(stars.get(0).getProperMotionRaMasPerYear());
+        assertNull(stars.get(0).getProperMotionDecMasPerYear());
+        assertEquals(2000.0, stars.get(0).getReferenceEpochYear(), 0.0);
+    }
+
+    @Test
+    public void rejectsMalformedAndDuplicateCatalogRecords() {
+        assertThrows(IllegalArgumentException.class, () -> StarCatalog.load(null));
+        assertThrows(IOException.class, () -> StarCatalog.load(input("")));
+        assertThrows(IOException.class, () -> StarCatalog.load(input(
+                "wrong\theader\n1\tStar\tA\t0\t0\t0\t0\t1\n")));
+        assertThrows(IOException.class, () -> StarCatalog.load(input(
+                "hip\tname\tdesignation\tra\tdec\tpmra\tpmdec\tmag\n")));
+        assertThrows(IOException.class, () -> StarCatalog.load(input(
+                "hip\tname\tdesignation\tra\tdec\tpmra\tpmdec\tmag\n"
+                        + "1\tStar\tA\t0\t0\t0\n")));
+        assertThrows(IOException.class, () -> StarCatalog.load(input(
+                "hip\tname\tdesignation\tra\tdec\tpmra\tpmdec\tmag\n"
+                        + "1\tStar\tA\t0\t0\t0\t0\t1\n"
+                        + "1\tStar\tA\t0\t0\t0\t0\t1\n")));
+        assertThrows(IOException.class, () -> StarCatalog.load(input(
+                "hip\tname\tdesignation\tra\tdec\tpmra\tpmdec\tmag\n"
+                        + "1\tStar\tA\tNaN\t0\t0\t0\t1\n")));
+    }
+
     private static CelestialObject findById(List<CelestialObject> stars, String id) {
         for (CelestialObject star : stars) {
             if (id.equals(star.getCatalogIdentifier())) return star;
@@ -66,5 +103,9 @@ public class StarCatalogTest {
             if (candidate.isFile()) return new FileInputStream(candidate);
         }
         throw new IllegalStateException("Cannot locate test catalog asset " + name);
+    }
+
+    private static InputStream input(String value) {
+        return new ByteArrayInputStream(value.getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -8,6 +8,8 @@ import com.skyobservatory.api.Observer;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class AstronomicalFrameTransformTest {
 
@@ -54,6 +56,26 @@ public class AstronomicalFrameTransformTest {
                     Math.sin(altitude),
                     -Math.cos(altitude) * Math.cos(azimuth));
         }
+    }
+
+    @Test
+    public void matrixRequiresObserverAndTime() {
+        assertThrows(IllegalArgumentException.class,
+                () -> AstronomicalFrameTransform.equatorialJ2000ToLocalSkyMatrix(
+                        null, AstroTime.j2000()));
+        assertThrows(IllegalArgumentException.class,
+                () -> AstronomicalFrameTransform.equatorialJ2000ToLocalSkyMatrix(
+                        new Observer(0.0, 0.0, 0.0), null));
+    }
+
+    @Test
+    public void precessionNormalizesRightAscensionForPreJ2000Dates() {
+        EquatorialCoordinates precessed = AstronomicalFrameTransform.precessJ2000ToDate(
+                new EquatorialCoordinates(0.0, 0.0),
+                new AstroTime(AstroTime.J2000_EPOCH - 36525.0));
+
+        assertTrue(precessed.getRightAscensionDegrees() > 350.0);
+        assertTrue(precessed.getRightAscensionDegrees() < 360.0);
     }
 
     private static void assertVector(

@@ -22,6 +22,8 @@ import com.skyobservatory.api.SkyCoordinate;
 import org.junit.After;
 import org.junit.Test;
 
+import java.util.Collections;
+
 import static org.junit.Assert.*;
 
 public class AstroSdkTest {
@@ -100,6 +102,26 @@ public class AstroSdkTest {
         } catch (IllegalStateException expected) {
             // correct
         }
+    }
+
+    @Test
+    public void defaultConstellationSnapshotMethodDelegatesOnlyForEmptyDefinitions()
+            throws AstroException {
+        AstroEngine engine = stubProvider().create();
+        java.util.List<CelestialObject> targets =
+                Collections.singletonList(CelestialObject.sun());
+        Observer observer = new Observer(0.0, 0.0, 0.0);
+        AstroTime time = AstroTime.j2000();
+        SkySnapshot snapshot = engine.createSnapshot(
+                targets, Collections.emptyList(), observer, time);
+
+        assertEquals(1, snapshot.getObjectCount());
+        assertEquals(time, snapshot.getTime());
+        assertThrows(ValidationException.class,
+                () -> engine.createSnapshot(targets, null, observer, time));
+        assertThrows(AstroException.class,
+                () -> engine.createSnapshot(
+                        targets, Collections.singletonList(null), observer, time));
     }
 
     private static AstronomyProvider stubProvider() {

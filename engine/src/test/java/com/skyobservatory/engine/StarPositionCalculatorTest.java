@@ -10,6 +10,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertThrows;
 
 public class StarPositionCalculatorTest {
 
@@ -52,6 +53,42 @@ public class StarPositionCalculatorTest {
 
         assertEquals(0.0, atEpoch.getDeclinationDegrees(), 1e-12);
         assertEquals(1.0 / 3600.0, oneYearLater.getDeclinationDegrees(), 1e-8);
+    }
+
+    @Test
+    public void rightAscensionMotionAccountsForCosineOfDeclination() {
+        StarPositionCalculator calculator = new StarPositionCalculator();
+        CelestialObject star = star("PM-RA", 0.0, 60.0, 36_000.0, 0.0, 2000.0);
+
+        EquatorialCoordinates oneYearLater = calculator.catalogCoordinatesAtEpoch(
+                star, new AstroTime(AstroTime.J2000_EPOCH + 365.25));
+
+        assertEquals(0.02, oneYearLater.getRightAscensionDegrees(), 1e-6);
+        assertEquals(60.0, oneYearLater.getDeclinationDegrees(), 1e-5);
+    }
+
+    @Test
+    public void missingProperMotionsDoNotInventCatalogMotion() {
+        StarPositionCalculator calculator = new StarPositionCalculator();
+        CelestialObject star = CelestialObject.star(
+                "NO-PM", "Unknown motion", null, 123.0, -20.0, null, null, 2000.0, 5.0);
+
+        EquatorialCoordinates atLaterEpoch = calculator.catalogCoordinatesAtEpoch(
+                star, new AstroTime(AstroTime.J2000_EPOCH + 3652.5));
+
+        assertEquals(123.0, atLaterEpoch.getRightAscensionDegrees(), 1e-10);
+        assertEquals(-20.0, atLaterEpoch.getDeclinationDegrees(), 1e-10);
+    }
+
+    @Test
+    public void rejectsNonStarTargetsForCatalogCoordinatePropagation() {
+        StarPositionCalculator calculator = new StarPositionCalculator();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> calculator.catalogCoordinatesAtEpoch(null, AstroTime.j2000()));
+        assertThrows(IllegalArgumentException.class,
+                () -> calculator.catalogCoordinatesAtEpoch(
+                        CelestialObject.sun(), AstroTime.j2000()));
     }
 
     @Test
