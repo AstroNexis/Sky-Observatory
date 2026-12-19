@@ -78,6 +78,22 @@ public class AstronomicalFrameTransformTest {
         assertTrue(precessed.getRightAscensionDegrees() < 360.0);
     }
 
+    @Test
+    public void toHorizontalProjectsCardinalDirectionsAndNormalizesAzimuth() {
+        Observer observer = new Observer(0.0, 0.0, 0.0);
+        AstroTime time = AstroTime.j2000();
+
+        HorizontalCoordinate east = AstronomicalFrameTransform.toHorizontal(
+                new EquatorialCoordinates(10.46061837, 0.0), observer, time);
+        assertEquals(0.0, east.getAltitudeDegrees(), 1e-10);
+        assertEquals(90.0, east.getAzimuthDegrees(), 1e-10);
+
+        HorizontalCoordinate zenith = AstronomicalFrameTransform.toHorizontal(
+                new EquatorialCoordinates(280.46061837, 90.0),
+                new Observer(90.0, 0.0, 0.0), time);
+        assertEquals(90.0, zenith.getAltitudeDegrees(), 1e-10);
+    }
+
     private static void assertVector(
             double[] matrix, double x, double y, double z,
             double expectedEast, double expectedUp, double expectedSouth) {

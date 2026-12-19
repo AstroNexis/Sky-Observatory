@@ -100,6 +100,40 @@ public class ConstellationTest {
                 "Lyr", "Lyra", "Lyrae", "Lyre", label, polygons, null));
     }
 
+    @Test
+    public void rejectsIncompleteAndInvalidGeometryAndExposesImmutableIdentity() {
+        EquatorialCoordinates label = new EquatorialCoordinates(279.0, 38.0);
+        List<EquatorialCoordinates> boundary = Arrays.asList(
+                new EquatorialCoordinates(278.0, 37.0),
+                new EquatorialCoordinates(280.0, 37.0),
+                new EquatorialCoordinates(279.0, 39.0));
+        List<List<EquatorialCoordinates>> polygons = Collections.singletonList(boundary);
+
+        assertThrows(IllegalArgumentException.class, () -> new Constellation(
+                "Lyr", "Lyra", "Lyrae", "Lyre", label, polygons,
+                Collections.singletonList(Collections.singletonList(new EquatorialCoordinates(279.0, 38.0)))));
+        assertThrows(IllegalArgumentException.class, () -> new Constellation(
+                "Lyr", "Lyra", "Lyrae", "Lyre", label,
+                Collections.singletonList(Arrays.asList(
+                        new EquatorialCoordinates(278.0, 37.0),
+                        null,
+                        new EquatorialCoordinates(279.0, 39.0))),
+                polygons));
+
+        Constellation lyra = new Constellation(
+                "Lyr", "Lyra", "Lyrae", "Lyre", label, polygons,
+                Collections.singletonList(boundary));
+        assertTrue(lyra.getAbbreviation().equals("Lyr"));
+        assertTrue(lyra.getLatinName().equals("Lyra"));
+        assertTrue(lyra.getGenitive().equals("Lyrae"));
+        assertTrue(lyra.getEnglishName().equals("Lyre"));
+        assertTrue(lyra.getLabelPosition().equals(label));
+        assertThrows(UnsupportedOperationException.class,
+                () -> lyra.getBoundaryPolygons().add(polygons.get(0)));
+        assertThrows(UnsupportedOperationException.class,
+                () -> lyra.getLineFigures().get(0).add(new EquatorialCoordinates(0.0, 0.0)));
+    }
+
     private static Constellation create(List<EquatorialCoordinates> boundary, int lineSize) {
         List<EquatorialCoordinates> line = Arrays.asList(
                 new EquatorialCoordinates(0.0, 0.0),

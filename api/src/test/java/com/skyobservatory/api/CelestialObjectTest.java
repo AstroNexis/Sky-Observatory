@@ -192,6 +192,8 @@ public class CelestialObjectTest {
         assertThrows(IllegalArgumentException.class,
                 () -> CelestialObject.star(null, "Star", null, 0, 0, null, null, 2000, 1));
         assertThrows(IllegalArgumentException.class,
+                () -> CelestialObject.star("", "Star", null, 0, 0, null, null, 2000, 1));
+        assertThrows(IllegalArgumentException.class,
                 () -> CelestialObject.star("HIP 1", null, null, 0, 0, null, null, 2000, 1));
         assertThrows(IllegalArgumentException.class,
                 () -> CelestialObject.star("HIP 1", "Star", null, 360, 0, null, null, 2000, 1));

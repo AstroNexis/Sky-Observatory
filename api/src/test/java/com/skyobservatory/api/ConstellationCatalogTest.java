@@ -63,6 +63,8 @@ public class ConstellationCatalogTest {
                 () -> ConstellationCatalog.load(null, input("header\n"), input("header\n")));
         assertThrows(IOException.class,
                 () -> ConstellationCatalog.load(input(""), input("header\n"), input("header\n")));
+        assertThrows(IllegalArgumentException.class,
+                () -> ConstellationCatalog.identify(null, 0.0, 0.0));
         assertThrows(IOException.class, () -> ConstellationCatalog.load(
                 input("header\nLyr\tLyra\tLyrae\tLyre\t279\t38\n"
                         + "Lyr\tLyra\tLyrae\tLyre\t279\t38\n"),
