@@ -296,11 +296,12 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         Matrix4 vp   = camera.getVpMatrix();
 
         drawSkyBackground(vp);
+        // Keep the horizon behind all text and scene overlays.
+        drawHorizon(vp);
         drawGrid(vp);
         drawCardinals(vp);
         drawConstellations(vp);
         drawCelestialObjects(vp);
-        drawHorizon(vp);
 
         if (update != null && update.afterDraw != null) {
             update.afterDraw.run();
