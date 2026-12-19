@@ -1,45 +1,47 @@
-# Contributing to Sky Vault
+# Contributing to Sky Observatory
 
-First off, thank you for considering contributing to Sky Vault! It's a personal, minimalistic
-astronomy project, and community contributions help keep it alive. However...
+Thank you for your interest in contributing to Sky Observatory! Contributions of all
+kinds are welcome, including bug fixes, features, documentation, tests, and performance
+improvements.
 
-> We are not accepting *most* PRs at the moment.
-
-**Why?** The project is still in early development -- only the Sun and Moon are currently
-observable, and the architecture is actively evolving. Adding more features now will just move
-the goalposts! When the core is stable we'll gladly accept more help.
+Sky Observatory is an evolving open-source astronomy project. We welcome pull requests
+from the community and will review them as time allows. For substantial changes, opening
+an issue first is recommended so we can discuss the approach and avoid duplicated work.
+This is a suggestion, not a requirement: you are welcome to submit a pull request directly.
 
 ## Before You Start
 
-**Please [open an issue](https://github.com/AstroNexis/sky-observatory/issues) (or file a feature
-request) before embarking on any major changes or feature additions.** We may have a different
-vision for the direction of the app and it would be a pity to do work that we can't accept and
-would be wasted.
+- Check existing issues and pull requests to see whether the work is already being discussed.
+- For large features or architectural changes, consider opening an issue to discuss the
+  design before investing significant time.
+- For small fixes, documentation updates, tests, and straightforward improvements, feel
+  free to submit a pull request directly.
 
-Bug fixes, dependency upgrades, and documentation improvements are generally welcome without
-prior discussion.
+Please keep changes focused and explain the motivation behind them. There is no guarantee
+that every proposal will be accepted, but all constructive contributions are welcome.
 
 ## A Note on Response Times
 
-It is likely we'll be slow to respond to issues and PR requests. Depending on what else is going
-on it might be days, it might be months. I do apologize for that -- life is busy.
-
-Thanks for your contributions! They're definitely appreciated even if our slowness to respond
-might make it seem otherwise.
+Sky Observatory is maintained by volunteers, so reviews and responses may take time.
+Please be patient if you do not receive an immediate response. If a pull request needs
+changes, maintainers will try to explain what should be adjusted.
 
 ## Types of Contributions
 
-Despite the temporary moratorium on new features, we're always grateful for:
+We welcome contributions such as:
 
-- **Bug fixes** -- Simple, focused, few-line fixes are very easy for us to approve.
-- **Dependency upgrades** -- Keeping things up to date is always welcome.
-- **Documentation** -- Improvements to docs, README, comments, etc.
-- **Feature additions** -- Please open an issue first (see above).
+- **Bug fixes** -- Reproducible fixes for application, rendering, calculation, and platform issues.
+- **Features** -- Improvements to sky visualization, astronomical objects, observing tools,
+  and other project capabilities.
+- **Astronomical data and accuracy** -- Improvements to object data, coordinate handling,
+  calculations, and scientific correctness, with reliable sources where applicable.
+- **Performance** -- Optimizations that preserve correctness and usability.
+- **Tests** -- Unit, integration, and regression tests.
+- **Documentation** -- Improvements to the README, guides, comments, and developer documentation.
+- **Maintenance** -- Dependency updates, build improvements, and code-quality fixes.
 
-**Pro-tip:** Small, focused PRs are easier for us to approve!
-If your PR does too much it might get stalled because even if 90% of it is welcome there might
-be 10% that we're not happy with. So keep them small if you can. Plus, we'll be able to review
-them faster.
+Small, focused pull requests are generally easier to review. For larger changes, provide
+a clear summary of the design and divide the work into understandable commits where practical.
 
 ## Development Setup
 
@@ -120,11 +122,16 @@ Requires a connected device or emulator (API 29 recommended):
 
 ## Submitting Changes
 
-1. Fork the repository and create a branch from `master`.
-2. Make your changes, keeping commits focused and atomic.
-3. Run the unit tests to make sure you didn't break anything.
-4. If you have multiple commits, please squash them into one.
-5. Open a Pull Request with a clear description of what you changed and why.
+1. Fork the repository and create a descriptive branch from `master`.
+2. Make your changes, keeping them focused and straightforward to review.
+3. Add or update tests when behavior changes or a bug is fixed.
+4. Run the relevant tests and build checks before submitting.
+5. Open a pull request against `master` with a clear description of the problem,
+   the changes made, and the validation performed.
+6. Respond to review feedback and update the pull request as needed.
+
+Pull requests are welcome. Please do not worry about having a perfect first submission:
+maintainers can help clarify feedback during review.
 
 ## Coding Style
 
