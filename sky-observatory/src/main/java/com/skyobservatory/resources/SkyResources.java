@@ -43,7 +43,7 @@ import java.util.Map;
  */
 public final class SkyResources {
 
-    public static final int SKY_BACKGROUND_COLOR = Color.rgb(52, 152, 219);
+    public static final int SKY_BACKGROUND_COLOR = SkyPalette.BACKGROUND;
 
     public int skyTextureId;
     public int defaultStarTextureId;
@@ -103,12 +103,17 @@ public final class SkyResources {
      * it on first access. Thread-safe only when called from the GL thread.
      */
     public int getOrCreateLabelTexture(String displayName) {
-        Integer cached = labelTextureCache.get(displayName);
+        return getOrCreateLabelTexture(displayName, SkyPalette.BODY_LABEL);
+    }
+
+    public int getOrCreateLabelTexture(String displayName, int textColor) {
+        String cacheKey = displayName + '\u0000' + textColor;
+        Integer cached = labelTextureCache.get(cacheKey);
         if (cached != null) return cached;
-        Bitmap bmp = generateLabelBitmap(displayName);
+        Bitmap bmp = generateLabelBitmap(displayName, textColor);
         float aspect = (float) bmp.getWidth() / (float) bmp.getHeight();
         int id = upload(bmp);
-        labelTextureCache.put(displayName, id);
+        labelTextureCache.put(cacheKey, id);
         labelAspectCache.put(displayName, aspect);
         return id;
     }
@@ -175,9 +180,9 @@ public final class SkyResources {
         return upload(bmp);
     }
 
-    private Bitmap generateLabelBitmap(String name) {
+    private Bitmap generateLabelBitmap(String name, int textColor) {
         Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setColor(0xFFE8E8FF);
+        text.setColor(textColor);
         text.setTextSize(LABEL_TEXT_SIZE);
         text.setTextAlign(Paint.Align.LEFT);
 

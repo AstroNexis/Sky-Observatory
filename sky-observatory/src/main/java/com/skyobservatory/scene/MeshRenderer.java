@@ -84,6 +84,37 @@ public final class MeshRenderer {
         uploadVertices(verts, GLES30.GL_TRIANGLES);
     }
 
+    public void uploadStarTriangles(float[] verts) {
+        if (verts.length % 6 != 0) {
+            throw new IllegalArgumentException(
+                    "Star vertices must contain position, UV, and magnitude values");
+        }
+        int[] ids = new int[2];
+        GLES30.glGenVertexArrays(1, ids, 0);
+        GLES30.glGenBuffers(1, ids, 1);
+        vao = ids[0];
+        vboPos = ids[1];
+        vboUv = 0;
+
+        FloatBuffer buffer = MeshUtils.toFloatBuffer(verts);
+        GLES30.glBindVertexArray(vao);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, vboPos);
+        GLES30.glBufferData(
+                GLES30.GL_ARRAY_BUFFER, verts.length * 4, buffer, GLES30.GL_STATIC_DRAW);
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 6 * 4, 0);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 6 * 4, 3 * 4);
+        GLES30.glEnableVertexAttribArray(2);
+        GLES30.glVertexAttribPointer(3, 1, GLES30.GL_FLOAT, false, 6 * 4, 5 * 4);
+        GLES30.glEnableVertexAttribArray(3);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0);
+        GLES30.glBindVertexArray(0);
+
+        vertexCount = verts.length / 6;
+        mode = GLES30.GL_TRIANGLES;
+        initialized = true;
+    }
+
     private void uploadVertices(float[] verts, int drawMode) {
         int[] ids = new int[2];
         GLES30.glGenVertexArrays(1, ids, 0);
@@ -189,6 +220,10 @@ public final class MeshRenderer {
             GLES30.glDrawElements(mode, indexCount, GLES30.GL_UNSIGNED_SHORT, 0);
         }
         GLES30.glBindVertexArray(0);
+    }
+
+    public boolean isInitialized() {
+        return initialized;
     }
 
     public void cleanup() {

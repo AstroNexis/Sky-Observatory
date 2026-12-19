@@ -100,7 +100,7 @@ final class CelestialObjectFactory {
         return mesh;
     }
 
-    private MeshRenderer buildLabelQuad() {
+    MeshRenderer buildLabelQuad() {
         float[] verts = {
             -1f, -1f, 0f,   1f, -1f, 0f,   1f, 1f, 0f,
             -1f, -1f, 0f,   1f,  1f, 0f,  -1f, 1f, 0f,

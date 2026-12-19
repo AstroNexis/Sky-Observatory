@@ -24,9 +24,9 @@ import java.util.Map;
 /**
  * Identifies a celestial object that can be observed or tracked.
  *
- * <p>For Phase 1, this covers solar system bodies by their NAIF integer IDs,
- * which map directly to the identifiers used by SuperNOVAS internally.
- * Catalog-based objects (stars, DSOs) are reserved for a future phase.</p>
+ * <p>Solar-system bodies use NAIF integer IDs, which map directly to
+ * SuperNOVAS identifiers. Catalog stars use an external catalog identifier,
+ * astrometry, proper motion, and apparent visual magnitude.</p>
  *
  * <p>The built-in {@link #CATALOG} is the single source of truth for every
  * body the app knows about. To add a new object, add one entry to that map.
@@ -50,7 +50,7 @@ public final class CelestialObject {
     public static final int NAIF_NEPTUNE = 899;
 
     /**
-     * All celestial objects the app can render, keyed by NAIF ID.
+     * The solar-system bodies the app can render, keyed by NAIF ID.
      *
      * This is the only place to add or remove a tracked body. Order is
      * preserved (insertion order); {@link #defaultTargets()} returns the
@@ -109,6 +109,14 @@ public final class CelestialObject {
     private final double meanRadiusKm;
     /** Whether this body has a ring texture (e.g. Saturn). */
     private final boolean hasRings;
+    /** Non-NAIF catalog identity, present for catalog stars. */
+    private final String catalogIdentifier;
+    private final String designation;
+    private final EquatorialCoordinates catalogCoordinates;
+    private final Double properMotionRaMasPerYear;
+    private final Double properMotionDecMasPerYear;
+    private final double referenceEpochYear;
+    private final Double visualMagnitude;
 
     public CelestialObject(
             int naifId,
@@ -120,8 +128,33 @@ public final class CelestialObject {
             double equatorialRadiusKm,
             double meanRadiusKm,
             boolean hasRings) {
+        this(naifId, name, assetName, category, renderRadius, enabledByDefault,
+                equatorialRadiusKm, meanRadiusKm, hasRings,
+                null, null, null, null, null, Double.NaN, null);
+    }
+
+    private CelestialObject(
+            int naifId,
+            String name,
+            String assetName,
+            ObservableObject.ObjectCategory category,
+            float renderRadius,
+            boolean enabledByDefault,
+            double equatorialRadiusKm,
+            double meanRadiusKm,
+            boolean hasRings,
+            String catalogIdentifier,
+            String designation,
+            EquatorialCoordinates catalogCoordinates,
+            Double properMotionRaMasPerYear,
+            Double properMotionDecMasPerYear,
+            double referenceEpochYear,
+            Double visualMagnitude) {
         if (name == null || name.isEmpty()) {
             throw new IllegalArgumentException("CelestialObject name must not be null or empty");
+        }
+        if (catalogIdentifier != null && catalogIdentifier.isEmpty()) {
+            throw new IllegalArgumentException("catalogIdentifier must not be empty");
         }
         this.naifId           = naifId;
         this.name             = name;
@@ -132,12 +165,23 @@ public final class CelestialObject {
         this.equatorialRadiusKm = equatorialRadiusKm;
         this.meanRadiusKm     = meanRadiusKm;
         this.hasRings         = hasRings;
+        this.catalogIdentifier = catalogIdentifier;
+        this.designation = designation;
+        this.catalogCoordinates = catalogCoordinates;
+        this.properMotionRaMasPerYear = properMotionRaMasPerYear;
+        this.properMotionDecMasPerYear = properMotionDecMasPerYear;
+        this.referenceEpochYear = referenceEpochYear;
+        this.visualMagnitude = visualMagnitude;
     }
 
     public CelestialObject(int naifId, String name) {
         this(naifId, name, null, ObservableObject.ObjectCategory.UNKNOWN, 0.15f, false, 0.0, 0.0, false);
     }
 
+    /**
+     * Returns the NAIF ID, or {@code 0} for a catalog star (which has no NAIF ID).
+     * Check {@link #hasNaifId()} before passing this value to a NAIF backend.
+     */
     public int getNaifId()                               { return naifId; }
     public String getName()                              { return name; }
     /** Asset file name inside {@code assets/}, or {@code null} if none. */
@@ -166,20 +210,93 @@ public final class CelestialObject {
     public static CelestialObject uranus() { return CATALOG.get(NAIF_URANUS); }
     public static CelestialObject neptune() { return CATALOG.get(NAIF_NEPTUNE); }
 
+    /**
+     * Creates a catalog star whose astrometry is referred to an ICRS coordinate
+     * frame and the supplied Julian reference epoch.
+     *
+     * @param catalogIdentifier stable external identifier, such as {@code HIP 32349}
+     * @param name              display name
+     * @param designation       Bayer/Flamsteed designation, or null
+     * @param rightAscensionDegrees ICRS right ascension at the reference epoch
+     * @param declinationDegrees ICRS declination at the reference epoch
+     * @param properMotionRaMasPerYear mu-alpha*cos(dec), or null if unavailable
+     * @param properMotionDecMasPerYear mu-delta, or null if unavailable
+     * @param referenceEpochYear Julian reference epoch
+     * @param visualMagnitude apparent visual magnitude
+     */
+    public static CelestialObject star(
+            String catalogIdentifier,
+            String name,
+            String designation,
+            double rightAscensionDegrees,
+            double declinationDegrees,
+            Double properMotionRaMasPerYear,
+            Double properMotionDecMasPerYear,
+            double referenceEpochYear,
+            double visualMagnitude) {
+        if (catalogIdentifier == null || catalogIdentifier.isEmpty()) {
+            throw new IllegalArgumentException("catalogIdentifier must not be empty");
+        }
+        if (!Double.isFinite(rightAscensionDegrees)
+                || !Double.isFinite(declinationDegrees)
+                || rightAscensionDegrees < 0.0 || rightAscensionDegrees >= 360.0
+                || declinationDegrees < -90.0 || declinationDegrees > 90.0) {
+            throw new IllegalArgumentException("star coordinates are outside valid ranges");
+        }
+        if (properMotionRaMasPerYear != null && !Double.isFinite(properMotionRaMasPerYear)
+                || properMotionDecMasPerYear != null && !Double.isFinite(properMotionDecMasPerYear)) {
+            throw new IllegalArgumentException("proper motions must be finite when supplied");
+        }
+        if (!Double.isFinite(referenceEpochYear) || !Double.isFinite(visualMagnitude)) {
+            throw new IllegalArgumentException("reference epoch and magnitude must be finite");
+        }
+        return new CelestialObject(
+                0, name, null, ObservableObject.ObjectCategory.STAR, 0.01f, false,
+                0.0, 0.0, false, catalogIdentifier, designation,
+                new EquatorialCoordinates(rightAscensionDegrees, declinationDegrees),
+                properMotionRaMasPerYear, properMotionDecMasPerYear,
+                referenceEpochYear, visualMagnitude);
+    }
+
     @Override
     public String toString() {
-        return "CelestialObject{name=" + name + ", naifId=" + naifId + "}";
+        return "CelestialObject{name=" + name
+                + ", id=" + (catalogIdentifier == null ? naifId : catalogIdentifier) + "}";
     }
 
     @Override
     public boolean equals(Object other) {
         if (this == other) return true;
         if (!(other instanceof CelestialObject)) return false;
-        return naifId == ((CelestialObject) other).naifId;
+        CelestialObject that = (CelestialObject) other;
+        if (catalogIdentifier != null || that.catalogIdentifier != null) {
+            return catalogIdentifier != null && catalogIdentifier.equals(that.catalogIdentifier);
+        }
+        return naifId == that.naifId;
     }
 
     @Override
     public int hashCode() {
-        return Integer.hashCode(naifId);
+        return catalogIdentifier == null
+                ? Integer.hashCode(naifId) : catalogIdentifier.hashCode();
     }
+
+    /** Returns true when this target uses a solar-system NAIF identifier. */
+    public boolean hasNaifId() { return catalogIdentifier == null; }
+    /** Returns true for catalog-star targets. */
+    public boolean isStar() { return catalogIdentifier != null; }
+    /** Returns the stable catalog identifier for a star, or null for a NAIF body. */
+    public String getCatalogIdentifier() { return catalogIdentifier; }
+    /** Returns the Bayer/Flamsteed designation, or null when unavailable. */
+    public String getDesignation() { return designation; }
+    /** Returns the catalog ICRS position, or null for a solar-system body. */
+    public EquatorialCoordinates getCatalogCoordinates() { return catalogCoordinates; }
+    /** Returns mu-alpha*cos(dec) in milliarcseconds per year, or null if unavailable. */
+    public Double getProperMotionRaMasPerYear() { return properMotionRaMasPerYear; }
+    /** Returns mu-delta in milliarcseconds per year, or null if unavailable. */
+    public Double getProperMotionDecMasPerYear() { return properMotionDecMasPerYear; }
+    /** Returns the catalog astrometry's Julian reference epoch. */
+    public double getReferenceEpochYear() { return referenceEpochYear; }
+    /** Returns the catalog apparent visual magnitude, or null for non-stars. */
+    public Double getVisualMagnitude() { return visualMagnitude; }
 }

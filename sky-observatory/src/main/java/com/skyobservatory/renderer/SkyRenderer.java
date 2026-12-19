@@ -16,25 +16,31 @@
 package com.skyobservatory.renderer;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
 import android.util.Log;
 
 import com.skyobservatory.api.CelestialObject;
+import com.skyobservatory.api.ObservableConstellation;
 import com.skyobservatory.api.ObservableObject;
 import com.skyobservatory.api.SkySnapshot;
 import com.skyobservatory.camera.SensorController;
 import com.skyobservatory.camera.SkyCamera;
+import com.skyobservatory.engine.AstronomicalFrameTransform;
 import com.skyobservatory.touch.TouchController;
 import com.skyobservatory.math.Matrix4;
+import com.skyobservatory.resources.SkyPalette;
 import com.skyobservatory.resources.SkyResources;
 import com.skyobservatory.scene.MeshRenderer;
 import com.skyobservatory.shaders.ShaderManager;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.microedition.khronos.egl.EGLConfig;
@@ -86,9 +92,12 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     private static final float LABEL_NDC_OFFSET_Y = -0.065f;
 
     private final Context context;
+    private final boolean labelDiagnosticsEnabled;
     private final SkyCamera camera = new SkyCamera();
     private final TouchController touchController = new TouchController();
     private final float[] sensorOrientation = new float[6];
+    private final float[] labelClipCoordinates = new float[4];
+    private final int[] labelProgramState = new int[1];
     private SensorController sensorController;
 
     private ShaderManager shaders;
@@ -100,8 +109,19 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 
     // Grid and horizon
     private List<CelestialGrid.GridLine> gridLines = new ArrayList<>();
+    private Matrix4 gridTransform = Matrix4.identity();
+    private boolean gridTransformReady;
     private MeshRenderer horizonRing;
+    private MeshRenderer starFieldMesh;
+    private MeshRenderer constellationLinesMesh;
     private MeshRenderer[] cardinalMarkers = new MeshRenderer[4];
+    private final List<ScreenLabel> extraLabels = new ArrayList<>();
+    private final LabelDiagnostics labelDiagnostics = new LabelDiagnostics();
+    private final Map<Integer, Boolean> labelTextureAvailability = new HashMap<>();
+    private LabelDiagnosticsTracker labelStateTracker;
+    private boolean labelBlendEnabled;
+    private boolean labelDepthTestEnabled;
+    private int labelProgramId;
 
     // Viewport dimensions -- updated in onSurfaceChanged, used by the 2D label pass.
     private int viewportW = 1, viewportH = 1;
@@ -121,8 +141,52 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 
     private boolean ready;
 
+    private static final class ScreenLabel {
+        final String id;
+        final String kind;
+        final String name;
+        final String eligibility;
+        final MeshRenderer mesh;
+        final int textureId;
+        final float aspect;
+        final float halfHeight;
+        final float offsetY;
+
+        ScreenLabel(
+                String id,
+                String kind,
+                String name,
+                String eligibility,
+                MeshRenderer mesh,
+                int textureId,
+                float aspect,
+                float halfHeight,
+                float offsetY) {
+            this.id = id;
+            this.kind = kind;
+            this.name = name;
+            this.eligibility = eligibility;
+            this.mesh = mesh;
+            this.textureId = textureId;
+            this.aspect = aspect;
+            this.halfHeight = halfHeight;
+            this.offsetY = offsetY;
+        }
+    }
+
+    private static final class LabelDiagnostics {
+        int starLabelsAdded;
+        int faintStarsWithoutLabels;
+        int unnamedStarsWithoutLabels;
+    }
+
     public SkyRenderer(Context context) {
         this.context = context;
+        labelDiagnosticsEnabled =
+                (context.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (labelDiagnosticsEnabled) {
+            labelStateTracker = new LabelDiagnosticsTracker(message -> Log.d(TAG, message));
+        }
     }
 
     public TouchController getTouchController() { return touchController; }
@@ -159,6 +223,7 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
     public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         try {
             ready = false;
+            labelTextureAvailability.clear();
             // Clean up any stale GPU resources from previous context
             for (ObservableObjectEntry entry : objectEntries) {
                 entry.bodyMesh.cleanup();
@@ -168,6 +233,7 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
                 }
             }
             objectEntries.clear();
+            cleanupSupplementalMeshes();
             GLES30.glClearColor(
                     Color.red(SkyResources.SKY_BACKGROUND_COLOR) / 255f,
                     Color.green(SkyResources.SKY_BACKGROUND_COLOR) / 255f,
@@ -232,6 +298,7 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         drawSkyBackground(vp);
         drawGrid(vp);
         drawCardinals(vp);
+        drawConstellations(vp);
         drawCelestialObjects(vp);
         drawHorizon(vp);
 
@@ -247,6 +314,10 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
      * Must be called on the GL thread (from queueEvent or onDrawFrame).
      */
     private void applySnapshot(SkySnapshot snapshot) {
+        gridTransform = toMatrix4(AstronomicalFrameTransform.equatorialJ2000ToLocalSkyMatrix(
+                snapshot.getObserver(), snapshot.getTime()));
+        gridTransformReady = true;
+
         // Free GPU resources from previous entries before rebuilding
         for (ObservableObjectEntry entry : objectEntries) {
             entry.bodyMesh.cleanup();
@@ -254,17 +325,211 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
             if (entry.ringMesh != null) entry.ringMesh.cleanup();
         }
         objectEntries.clear();
+        cleanupSupplementalMeshes();
+
+        int starCount = 0;
+        for (ObservableObject obj : snapshot.getObjects()) {
+            if (obj.getCategory() == ObservableObject.ObjectCategory.STAR) starCount++;
+        }
+        float[] starVertices = new float[starCount * 36];
+        int starOffset = 0;
+
         // Every object is built, including those below the horizon: the sky is a
         // full sphere and the camera can look below the horizon ring, so dropping
         // them made the Sun, Moon and planets vanish whenever they had set.
         for (ObservableObject obj : snapshot.getObjects()) {
+            if (obj.getCategory() == ObservableObject.ObjectCategory.STAR) {
+                starOffset = appendStar(starVertices, starOffset, obj);
+                CelestialObject star = obj.getTarget();
+                if (star.getVisualMagnitude() <= 2.5
+                        && !star.getName().startsWith("HIP ")) {
+                    if (labelDiagnosticsEnabled) labelDiagnostics.starLabelsAdded++;
+                    addExtraLabel(
+                            "star:" + star.getCatalogIdentifier(),
+                            "star",
+                            star.getName(),
+                            "named and magnitude <= 2.5",
+                            obj.getPosition(),
+                            0.022f,
+                            -0.035f,
+                            SkyPalette.BRIGHT_STAR_LABEL);
+                } else if (labelDiagnosticsEnabled) {
+                    if (star.getVisualMagnitude() > 2.5) {
+                        labelDiagnostics.faintStarsWithoutLabels++;
+                    } else {
+                        labelDiagnostics.unnamedStarsWithoutLabels++;
+                    }
+                }
+                continue;
+            }
             ObservableObjectEntry entry = objectFactory.build(obj);
             placeEntry(entry, obj);
             objectEntries.add(entry);
         }
+        if (starOffset > 0) {
+            starFieldMesh = new MeshRenderer();
+            starFieldMesh.uploadStarTriangles(starVertices);
+        }
+        buildConstellationGeometry(snapshot.getConstellations());
+        if (labelDiagnosticsEnabled) {
+            Log.d(TAG, "label eligibility snapshot starEligible="
+                    + labelDiagnostics.starLabelsAdded
+                    + " starIneligibleMagnitude="
+                    + labelDiagnostics.faintStarsWithoutLabels
+                    + " starIneligibleUnnamed="
+                    + labelDiagnostics.unnamedStarsWithoutLabels);
+            labelDiagnostics.starLabelsAdded = 0;
+            labelDiagnostics.faintStarsWithoutLabels = 0;
+            labelDiagnostics.unnamedStarsWithoutLabels = 0;
+        }
         // Sort by draw priority so higher-priority objects (e.g. Moon)
         // are drawn last and appear on top when overlapping.
         objectEntries.sort(Comparator.comparingInt(e -> e.drawPriority));
+    }
+
+    private int appendStar(float[] vertices, int offset, ObservableObject object) {
+        double azimuth = Math.toRadians(object.getAzimuthDegrees());
+        double altitude = Math.toRadians(object.getAltitudeDegrees());
+        double cosAltitude = Math.cos(altitude);
+        double cx = cosAltitude * Math.sin(azimuth);
+        double cy = Math.sin(altitude);
+        double cz = -cosAltitude * Math.cos(azimuth);
+        double eastX = Math.cos(azimuth);
+        double eastZ = Math.sin(azimuth);
+        double upX = -Math.sin(altitude) * Math.sin(azimuth);
+        double upY = Math.cos(altitude);
+        double upZ = Math.sin(altitude) * Math.cos(azimuth);
+        double magnitude = object.getTarget().getVisualMagnitude();
+        float halfSize = (float) Math.max(0.003,
+                Math.min(0.06, 0.012 * Math.pow(10.0, -0.2 * (magnitude - 1.0))));
+        offset = appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                -halfSize, -halfSize, 0f, 0f, (float) magnitude);
+        offset = appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                halfSize, -halfSize, 1f, 0f, (float) magnitude);
+        offset = appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                halfSize, halfSize, 1f, 1f, (float) magnitude);
+        offset = appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                -halfSize, -halfSize, 0f, 0f, (float) magnitude);
+        offset = appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                halfSize, halfSize, 1f, 1f, (float) magnitude);
+        return appendStarVertex(
+                vertices, offset, cx, cy, cz, eastX, upX, eastZ, upY, upZ,
+                -halfSize, halfSize, 0f, 1f, (float) magnitude);
+    }
+
+    private static int appendStarVertex(
+            float[] vertices,
+            int offset,
+            double cx,
+            double cy,
+            double cz,
+            double eastX,
+            double upX,
+            double eastZ,
+            double upY,
+            double upZ,
+            double east,
+            double up,
+            float textureU,
+            float textureV,
+            float magnitude) {
+        vertices[offset++] = (float) ((cx + eastX * east + upX * up) * WORLD_SCALE);
+        vertices[offset++] = (float) ((cy + upY * up) * WORLD_SCALE);
+        vertices[offset++] = (float) ((cz + eastZ * east + upZ * up) * WORLD_SCALE);
+        vertices[offset++] = textureU;
+        vertices[offset++] = textureV;
+        vertices[offset++] = magnitude;
+        return offset;
+    }
+
+    private void buildConstellationGeometry(List<ObservableConstellation> constellations) {
+        int vertexCount = 0;
+        for (ObservableConstellation constellation : constellations) {
+            for (List<com.skyobservatory.api.SkyCoordinate> line
+                    : constellation.getLineFigures()) {
+                vertexCount += (line.size() - 1) * 2;
+            }
+        }
+        if (vertexCount > 0) {
+            float[] vertices = new float[vertexCount * 3];
+            int offset = 0;
+            for (ObservableConstellation constellation : constellations) {
+                for (List<com.skyobservatory.api.SkyCoordinate> line
+                        : constellation.getLineFigures()) {
+                    for (int i = 1; i < line.size(); i++) {
+                        offset = appendLineVertex(vertices, offset, line.get(i - 1));
+                        offset = appendLineVertex(vertices, offset, line.get(i));
+                    }
+                }
+            }
+            constellationLinesMesh = new MeshRenderer();
+            constellationLinesMesh.uploadLines(vertices);
+        }
+
+        for (ObservableConstellation constellation : constellations) {
+            addExtraLabel(
+                    "constellation:" + constellation.getDefinition().getAbbreviation(),
+                    "constellation",
+                    constellation.getDefinition().getLatinName(),
+                    "constellation label",
+                    constellation.getLabelPosition(),
+                    0.026f,
+                    -0.045f,
+                    SkyPalette.CONSTELLATION_LABEL);
+        }
+    }
+
+    private static int appendLineVertex(
+            float[] vertices, int offset, com.skyobservatory.api.SkyCoordinate coordinate) {
+        vertices[offset++] = (float) (coordinate.getX() * WORLD_SCALE * 1.001);
+        vertices[offset++] = (float) (coordinate.getY() * WORLD_SCALE * 1.001);
+        vertices[offset++] = (float) (coordinate.getZ() * WORLD_SCALE * 1.001);
+        return offset;
+    }
+
+    private void addExtraLabel(
+            String id,
+            String kind,
+            String name,
+            String eligibility,
+            com.skyobservatory.api.SkyCoordinate position,
+            float halfHeight,
+            float offsetY,
+            int labelColor) {
+        MeshRenderer mesh = objectFactory.buildLabelQuad();
+        mesh.modelMatrix = Matrix4.identity();
+        mesh.modelMatrix.set(12, (float) (position.getX() * WORLD_SCALE));
+        mesh.modelMatrix.set(13, (float) (position.getY() * WORLD_SCALE));
+        mesh.modelMatrix.set(14, (float) (position.getZ() * WORLD_SCALE));
+        int textureId = resources.getOrCreateLabelTexture(name, labelColor);
+        extraLabels.add(new ScreenLabel(
+                id,
+                kind,
+                name,
+                eligibility,
+                mesh,
+                textureId,
+                resources.getLabelAspect(name),
+                halfHeight,
+                offsetY));
+    }
+
+    private void cleanupSupplementalMeshes() {
+        if (starFieldMesh != null) {
+            starFieldMesh.cleanup();
+            starFieldMesh = null;
+        }
+        if (constellationLinesMesh != null) {
+            constellationLinesMesh.cleanup();
+            constellationLinesMesh = null;
+        }
+        for (ScreenLabel label : extraLabels) label.mesh.cleanup();
+        extraLabels.clear();
     }
 
     // Computes the world-space position for {@code obj} and writes it into
@@ -333,32 +598,33 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 // and must never occlude celestial bodies drawn in the same frame.
 // Depth testing is kept enabled so the grid respects the sky-dome depth
 // and does not bleed through geometry behind the observer.
-// Color coding:
-// Equator        -- brighter cyan tint
-// Prime meridian -- brighter green tint
-// Declination    -- standard dim blue-grey
-// RA lines       -- slightly dimmer
+// Grid lines use the shared subdued blue-gray palette.
     private void drawGrid(Matrix4 vp) {
+        if (!gridTransformReady) {
+            return;
+        }
         GLES30.glDepthMask(false);
-        GLES30.glUseProgram(shaders.cardinalProgram);
-        GLES30.glUniformMatrix4fv(shaders.cardMvp, 1, false, vp.floatArray(), 0);
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0);
-        GLES30.glUniform1i(shaders.cardTex, 0);
+        GLES30.glUseProgram(shaders.lineProgram);
+        Matrix4 gridVp = vp.multiply(gridTransform);
+        GLES30.glUniformMatrix4fv(shaders.lineMvp, 1, false, gridVp.floatArray(), 0);
 
         for (CelestialGrid.GridLine line : gridLines) {
             switch (line.type) {
                 case EQUATOR:
-                    GLES30.glUniform4f(shaders.cardColor, 0.10f, 0.35f, 0.45f, 1f);
+                    setUniformColor(shaders.lineColor, SkyPalette.HORIZON_GRID, 0.62f);
                     break;
                 case PRIME_MERIDIAN:
-                    GLES30.glUniform4f(shaders.cardColor, 0.10f, 0.40f, 0.20f, 1f);
+                    setUniformColor(shaders.lineColor, SkyPalette.HORIZON_GRID, 0.48f);
+                    break;
+                case ECLIPTIC:
+                    setUniformColor(shaders.lineColor, SkyPalette.ECLIPTIC, 0.68f);
                     break;
                 case DECLINATION:
-                    GLES30.glUniform4f(shaders.cardColor, 0.12f, 0.14f, 0.22f, 1f);
+                    setUniformColor(shaders.lineColor, SkyPalette.HORIZON_GRID, 0.34f);
                     break;
                 case RIGHT_ASCENSION:
                 default:
-                    GLES30.glUniform4f(shaders.cardColor, 0.10f, 0.10f, 0.18f, 1f);
+                    setUniformColor(shaders.lineColor, SkyPalette.HORIZON_GRID, 0.24f);
                     break;
             }
             line.renderer.draw();
@@ -366,8 +632,8 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         GLES30.glDepthMask(true);
     }
 
-    // Dark red horizon ring with a slight glow effect achieved by
-    // drawing two concentric rings at different Y offsets and blending.
+    // Subdued horizon ring drawn once so it remains visible without competing
+    // with stars or adding a redundant glow pass.
     //
     // The horizon shader pins every vertex to the far clip plane
     // (gl_Position = p.xyww), the same trick used for the sky dome. That
@@ -395,14 +661,37 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);   // sky dome + horizon both live at depth 1.0
         GLES30.glUseProgram(shaders.horizonProgram);
         GLES30.glUniformMatrix4fv(shaders.horizonMvp, 1, false, vp.floatArray(), 0);
-        // Primary ring -- solid dark red
-        GLES30.glUniform4f(shaders.horizonColor, 0.55f, 0.0f, 0.0f, 1.0f);
-        horizonRing.draw();
-        // Glow layer -- wider, translucent
-        GLES30.glUniform4f(shaders.horizonColor, 0.75f, 0.05f, 0.05f, 0.35f);
+        setUniformColor(shaders.horizonColor, SkyPalette.HORIZON_GRID, 0.68f);
         horizonRing.draw();
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glDepthMask(true);
+    }
+
+    private static void setUniformColor(int location, int color, float alpha) {
+        GLES30.glUniform4f(
+                location,
+                Color.red(color) / 255f,
+                Color.green(color) / 255f,
+                Color.blue(color) / 255f,
+                alpha);
+    }
+
+    private static void setUniformRgb(int location, int color) {
+        GLES30.glUniform3f(
+                location,
+                Color.red(color) / 255f,
+                Color.green(color) / 255f,
+                Color.blue(color) / 255f);
+    }
+
+    private static Matrix4 toMatrix4(double[] rowMajor) {
+        Matrix4 matrix = Matrix4.identity();
+        for (int row = 0; row < 3; row++) {
+            for (int column = 0; column < 3; column++) {
+                matrix.set(column * 4 + row, (float) rowMajor[row * 3 + column]);
+            }
+        }
+        return matrix;
     }
 
     private void drawCardinals(Matrix4 vp) {
@@ -418,6 +707,18 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         }
     }
 
+    private void drawConstellations(Matrix4 vp) {
+        if (constellationLinesMesh == null) return;
+        GLES30.glDepthMask(false);
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glUseProgram(shaders.lineProgram);
+        GLES30.glUniformMatrix4fv(shaders.lineMvp, 1, false, vp.floatArray(), 0);
+        setUniformColor(shaders.lineColor, SkyPalette.CONSTELLATION_LINE, 0.78f);
+        constellationLinesMesh.draw();
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDepthMask(true);
+    }
+
     // Generic object draw loop -- O(n), no per-type branching.
 // Entries are sorted by drawPriority so that higher-priority objects
 // (e.g. Moon) are drawn last and appear on top when overlapping.
@@ -425,14 +726,26 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
 // sphere, so the ring back half sits behind the planet.
 // Pass 1: draw all body spheres and rings (3D, depth-tested).
 // Pass 2: draw all labels as 2D screen-space overlay after the 3D pass.
-// Labels are never occluded, never clipped by projection, and
-// are always correctly centered regardless of name length.
+// Labels are not depth-occluded; overlapping labels are culled by priority.
     private void drawCelestialObjects(Matrix4 vp) {
         // Pass 1 -- 3D body spheres and rings, drawn in priority order.
         // Rings are drawn before their body sphere so the back half sits
         // behind the planet.  The body shader writes alpha=1.0 so the
         // planet is fully opaque and correctly occludes the ring behind it.
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+
+        if (starFieldMesh != null) {
+            GLES30.glDepthMask(false);
+            GLES30.glEnable(GLES30.GL_BLEND);
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
+            GLES30.glUseProgram(shaders.starProgram);
+            GLES30.glUniformMatrix4fv(shaders.starMvp, 1, false, vp.floatArray(), 0);
+            setUniformRgb(shaders.starBrightColor, SkyPalette.STAR_CORE);
+            setUniformRgb(shaders.starFaintColor, SkyPalette.FAINT_STAR);
+            setUniformRgb(shaders.starGlowColor, SkyPalette.BRIGHT_STAR_GLOW);
+            starFieldMesh.draw();
+            GLES30.glDepthMask(true);
+        }
 
         for (ObservableObjectEntry entry : objectEntries) {
             // Ring pass (if present)
@@ -473,11 +786,19 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         // the scene.  Each label's NDC centre is computed by projecting the
         // body's world position through the VP matrix; only objects that are
         // in front of the camera (positive clip-space W) receive a label.
+        // Labels with screen-space bounds overlapping an already accepted label
+        // are skipped, with body labels taking priority over star and constellation labels.
         GLES30.glDepthMask(false);
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glUseProgram(shaders.labelProgram);
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
         GLES30.glUniform1i(shaders.labelTex, 0);
+        if (labelDiagnosticsEnabled) {
+            labelBlendEnabled = GLES30.glIsEnabled(GLES30.GL_BLEND);
+            labelDepthTestEnabled = GLES30.glIsEnabled(GLES30.GL_DEPTH_TEST);
+            GLES30.glGetIntegerv(GLES30.GL_CURRENT_PROGRAM, labelProgramState, 0);
+            labelProgramId = labelProgramState[0];
+        }
 
         // Labels follow the device roll so their text stays upright on screen.
         float labelRoll = (sensorController != null && sensorController.hasOrientation())
@@ -485,6 +806,8 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
         GLES30.glUniform1f(shaders.labelRoll, labelRoll);
         GLES30.glUniform1f(shaders.labelAspect,
                 viewportH > 0 ? (float) viewportW / (float) viewportH : 1f);
+
+        if (labelDiagnosticsEnabled) labelStateTracker.beginFrame();
 
         // Aspect ratio correction: NDC x spans [-1,+1] across the screen width,
         // NDC y spans [-1,+1] across the screen height.  To make the label quad
@@ -496,38 +819,170 @@ public class SkyRenderer implements GLSurfaceView.Renderer {
             float wx = entry.bodyMesh.modelMatrix.get(12);
             float wy = entry.bodyMesh.modelMatrix.get(13);
             float wz = entry.bodyMesh.modelMatrix.get(14);
-
-            // Project body centre through VP to clip space.
-            float[] vpa = vp.floatArray();
-            // Column-major: clip = VP * worldPos
-            float cx = vpa[0]*wx + vpa[4]*wy + vpa[8]*wz  + vpa[12];
-            float cy = vpa[1]*wx + vpa[5]*wy + vpa[9]*wz  + vpa[13];
-            float cw = vpa[3]*wx + vpa[7]*wy + vpa[11]*wz + vpa[15];
-
-            // Skip objects behind the camera or exactly at the camera.
-            if (cw <= 0f) continue;
-
-            float ndcX = cx / cw;
-            float ndcY = cy / cw;
-
-            // Skip objects whose projected centre is well outside the screen.
-            if (ndcX < -1.5f || ndcX > 1.5f || ndcY < -1.5f || ndcY > 1.5f) continue;
-
-            // Label half-extents: height is fixed in NDC; width is scaled by
-            // the label's bitmap aspect ratio and then corrected for screen aspect.
-            float halfH = LABEL_NDC_HALF_H;
-            float halfW = halfH * entry.labelAspect * invAspect;
-
-            GLES30.glUniform2f(shaders.labelNdcCenter,  ndcX, ndcY);
-            GLES30.glUniform1f(shaders.labelNdcOffsetY, LABEL_NDC_OFFSET_Y);
-            GLES30.glUniform1f(shaders.labelNdcHalfW,   halfW);
-            GLES30.glUniform1f(shaders.labelNdcHalfH,   halfH);
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, entry.labelTextureId);
-            entry.labelMesh.draw();
+            drawScreenLabel(
+                    entry.labelId,
+                    "object",
+                    entry.displayName,
+                    "object label configured",
+                    entry.labelMesh,
+                    entry.labelTextureId,
+                    entry.labelAspect,
+                    LABEL_NDC_HALF_H,
+                    LABEL_NDC_OFFSET_Y,
+                    wx,
+                    wy,
+                    wz,
+                    vp,
+                    invAspect);
         }
+        for (ScreenLabel label : extraLabels) {
+            float wx = label.mesh.modelMatrix.get(12);
+            float wy = label.mesh.modelMatrix.get(13);
+            float wz = label.mesh.modelMatrix.get(14);
+            drawScreenLabel(
+                    label.id,
+                    label.kind,
+                    label.name,
+                    label.eligibility,
+                    label.mesh,
+                    label.textureId,
+                    label.aspect,
+                    label.halfHeight,
+                    label.offsetY,
+                    wx,
+                    wy,
+                    wz,
+                    vp,
+                    invAspect);
+        }
+        if (labelDiagnosticsEnabled) labelStateTracker.endFrame();
 
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glDepthMask(true);
+    }
+
+    private void drawScreenLabel(
+            String id,
+            String kind,
+            String name,
+            String eligibility,
+            MeshRenderer mesh,
+            int textureId,
+            float labelAspect,
+            float halfHeight,
+            float offsetY,
+            float wx,
+            float wy,
+            float wz,
+            Matrix4 vp,
+            float invAspect) {
+        LabelProjection.project(vp, wx, wy, wz, labelClipCoordinates);
+        float cx = labelClipCoordinates[0];
+        float cy = labelClipCoordinates[1];
+        float cz = labelClipCoordinates[2];
+        float cw = labelClipCoordinates[3];
+        float ndcX = cx / cw;
+        float ndcY = cy / cw;
+        float ndcZ = cz / cw;
+
+        String visibilityRejection =
+                LabelProjection.visibilityRejection(cw, ndcX, ndcY);
+        if (visibilityRejection != null) {
+            if (labelDiagnosticsEnabled) {
+                recordLabelState(
+                        id, kind, name, eligibility, visibilityRejection,
+                        cx, cy, cz, cw, ndcX, ndcY, ndcZ,
+                        textureId, mesh, false, false,
+                        GLES30.GL_NO_ERROR, GLES30.GL_NO_ERROR);
+            }
+            return;
+        }
+        float halfWidth = halfHeight * labelAspect * invAspect;
+        GLES30.glUniform2f(shaders.labelNdcCenter, ndcX, ndcY);
+        GLES30.glUniform1f(shaders.labelNdcOffsetY, offsetY);
+        GLES30.glUniform1f(shaders.labelNdcHalfW, halfWidth);
+        GLES30.glUniform1f(shaders.labelNdcHalfH, halfHeight);
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textureId);
+        boolean meshAvailable = mesh.isInitialized();
+        int glErrorBeforeDraw = labelDiagnosticsEnabled
+                ? GLES30.glGetError() : GLES30.GL_NO_ERROR;
+        mesh.draw();
+        int glErrorAfterDraw = labelDiagnosticsEnabled
+                ? GLES30.glGetError() : GLES30.GL_NO_ERROR;
+        if (labelDiagnosticsEnabled) {
+            String outcome = meshAvailable ? "DRAW_SUBMITTED" : "DRAW_NOT_SUBMITTED";
+            if (!Float.isFinite(ndcX) || !Float.isFinite(ndcY) || !Float.isFinite(ndcZ)) {
+                outcome += "_NON_FINITE";
+            }
+            recordLabelState(
+                    id, kind, name, eligibility, outcome,
+                    cx, cy, cz, cw, ndcX, ndcY, ndcZ,
+                    textureId,
+                    mesh,
+                    meshAvailable,
+                    meshAvailable
+                            && glErrorBeforeDraw == GLES30.GL_NO_ERROR
+                            && glErrorAfterDraw == GLES30.GL_NO_ERROR,
+                    glErrorBeforeDraw,
+                    glErrorAfterDraw);
+        }
+    }
+
+    private void recordLabelState(
+            String id,
+            String kind,
+            String name,
+            String eligibility,
+            String outcome,
+            float clipX,
+            float clipY,
+            float clipZ,
+            float clipW,
+            float ndcX,
+            float ndcY,
+            float ndcZ,
+            int textureId,
+            MeshRenderer mesh,
+            boolean drawSubmitted,
+            boolean drawSubmissionSuccessful,
+            int glErrorBeforeDraw,
+            int glErrorAfterDraw) {
+        if (!labelDiagnosticsEnabled) return;
+        labelStateTracker.record(
+                id,
+                kind,
+                name,
+                true,
+                eligibility,
+                outcome,
+                clipX,
+                clipY,
+                clipZ,
+                clipW,
+                ndcX,
+                ndcY,
+                ndcZ,
+                viewportW,
+                viewportH,
+                labelBlendEnabled,
+                labelDepthTestEnabled,
+                labelProgramId,
+                isLabelTextureAvailable(textureId),
+                mesh.isInitialized(),
+                drawSubmitted,
+                drawSubmissionSuccessful,
+                glErrorBeforeDraw,
+                glErrorAfterDraw);
+    }
+
+    private boolean isLabelTextureAvailable(int textureId) {
+        if (textureId == 0) return false;
+        Boolean available = labelTextureAvailability.get(textureId);
+        if (available == null) {
+            available = GLES30.glIsTexture(textureId);
+            labelTextureAvailability.put(textureId, available);
+        }
+        return available;
     }
 
     /**

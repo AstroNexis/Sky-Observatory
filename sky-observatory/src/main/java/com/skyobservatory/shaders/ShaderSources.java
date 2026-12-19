@@ -66,6 +66,67 @@ public final class ShaderSources {
         + "    fragColor = tex * uColor;\n"
         + "}\n";
 
+    // Texture-free pass for grid and constellation geometry.
+    public static final String LINE_VERTEX = ""
+        + "#version 300 es\n"
+        + "uniform mat4 uMvpMatrix;\n"
+        + "layout(location = 0) in vec3 aPosition;\n"
+        + "void main() {\n"
+        + "    gl_Position = uMvpMatrix * vec4(aPosition, 1.0);\n"
+        + "}\n";
+
+    public static final String LINE_FRAGMENT = ""
+        + "#version 300 es\n"
+        + "precision mediump float;\n"
+        + "uniform vec4 uColor;\n"
+        + "layout(location = 0) out vec4 fragColor;\n"
+        + "void main() {\n"
+        + "    fragColor = uColor;\n"
+        + "}\n";
+
+    // Star sprites use interpolated local coordinates for a soft alpha falloff.
+    // They intentionally do not sample a texture: an unbound sampler yields
+    // opaque black on some GLES drivers.
+    public static final String STAR_VERTEX = ""
+        + "#version 300 es\n"
+        + "uniform mat4 uMvpMatrix;\n"
+        + "layout(location = 0) in vec3 aPosition;\n"
+        + "layout(location = 2) in vec2 aTexCoord;\n"
+        + "layout(location = 3) in float aMagnitude;\n"
+        + "out vec2 vTexCoord;\n"
+        + "out float vMagnitude;\n"
+        + "void main() {\n"
+        + "    gl_Position = uMvpMatrix * vec4(aPosition, 1.0);\n"
+        + "    vTexCoord = aTexCoord;\n"
+        + "    vMagnitude = aMagnitude;\n"
+        + "}\n";
+
+    public static final String STAR_FRAGMENT = ""
+        + "#version 300 es\n"
+        + "precision mediump float;\n"
+        + "uniform vec3 uBrightColor;\n"
+        + "uniform vec3 uFaintColor;\n"
+        + "uniform vec3 uGlowColor;\n"
+        + "in vec2 vTexCoord;\n"
+        + "in float vMagnitude;\n"
+        + "layout(location = 0) out vec4 fragColor;\n"
+        + "void main() {\n"
+        + "    vec2 p = vTexCoord * 2.0 - 1.0;\n"
+        + "    float radiusSquared = dot(p, p);\n"
+        + "    float radius = sqrt(radiusSquared);\n"
+        + "    float core = 1.0 - smoothstep(0.12, 0.42, radius);\n"
+        + "    float disc = 1.0 - smoothstep(0.42, 0.95, radius);\n"
+        + "    float coreWhiteMix = clamp((6.5 - vMagnitude) / 5.5, 0.0, 1.0);\n"
+        + "    float glowPosition = clamp((1.8 - vMagnitude) / 1.3, 0.0, 1.0);\n"
+        + "    float glowStrength = glowPosition * glowPosition * (3.0 - 2.0 * glowPosition);\n"
+        + "    float halo = exp(-3.5 * radiusSquared) * glowStrength\n"
+        + "            * smoothstep(0.14, 0.48, radius);\n"
+        + "    float alpha = max(core, max(disc * 0.70, halo * 0.32));\n"
+        + "    vec3 coreColor = mix(uFaintColor, uBrightColor, coreWhiteMix);\n"
+        + "    vec3 color = mix(coreColor, uGlowColor, clamp(halo * 1.5, 0.0, 1.0));\n"
+        + "    fragColor = vec4(color, alpha);\n"
+        + "}\n";
+
     // Celestial body -- textured sphere with soft diffuse lighting.
     // Shared by every celestial object regardless of type.
 

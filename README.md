@@ -9,8 +9,12 @@ An open-source astronomy SDK and Android sky viewer, built on top of
 [SuperNOVAS](https://github.com/Sigmyne/SuperNOVAS) for the calculation
 layer.
 
-The catalog covers the main solar-system bodies right now. If you're
-reading this later, that list has probably grown.
+The built-in solar-system catalog covers the main bodies; the Android viewer
+also includes naked-eye stars and all 88 IAU constellations.
+
+The Android sky viewer also includes a bright-star catalog and the 88 IAU
+constellations. Dataset versions, sources, licenses, and astrometric limitations
+are documented in [Astronomical catalog data](docs/astronomical-catalogs.md).
 
 > App code should go through the `api` module, not into engine internals.
 > That boundary is intentional.

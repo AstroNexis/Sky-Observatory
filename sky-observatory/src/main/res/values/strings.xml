@@ -2,4 +2,8 @@
 <resources>
     <string name="no_report_found">No crash report found.</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="sky_data_load_error_title">Unable to load the sky</string>
+    <string name="sky_data_load_error_message">Sky data could not be loaded or calculated. Please try again.</string>
+    <string name="retry">Retry</string>
+    <string name="close">Close</string>
 </resources>

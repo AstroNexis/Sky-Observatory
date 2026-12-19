@@ -38,6 +38,7 @@ final class PositionCalculator {
     private final InputValidator validator;
     private final CoordinateTransform converter;
     private final PositionProvider provider;
+    private final StarPositionCalculator starPositionCalculator = new StarPositionCalculator();
 
     /**
      * @param validator pre-flight input validation
@@ -67,8 +68,9 @@ final class PositionCalculator {
         validator.validateObserver(observer);
         validator.validateTime(time);
 
-        PositionResult raw = validateProviderResult(
-                provider.calculatePosition(target, observer, time));
+        PositionResult raw = target.isStar()
+                ? starPositionCalculator.calculate(target, observer, time)
+                : validateProviderResult(provider.calculatePosition(target, observer, time));
 
         double azimuth = converter.normalizeAzimuth(raw.getAzimuthDegrees());
         double altitude = converter.clampAltitude(raw.getAltitudeDegrees());

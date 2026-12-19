@@ -44,7 +44,7 @@ public interface AstroEngine {
      * Calculates the apparent topocentric position of a celestial object as seen
      * by the given observer at the given time.
      *
-     * @param target   the celestial body to locate
+     * @param target   the solar-system body or catalog star to locate
      * @param observer the ground or space observer
      * @param time     the time for the observation in TT
      * @return a {@link PositionResult} containing azimuth and altitude
@@ -65,10 +65,10 @@ public interface AstroEngine {
      * <p>Fields that cannot be computed for the given object are absent
      * ({@code null}) in the returned result.</p>
      *
-     * @param target   the celestial body
+     * @param target   the celestial body or catalog star
      * @param observer the ground observer
-     * @param time     the reference time (rise/set are searched within the
-     *                 calendar day that contains this time)
+     * @param time     the reference time (rise/set are searched for supported
+     *                 solar-system targets within the containing calendar day)
      * @return an {@link EphemerisResult} with available fields populated
      * @throws AstroException if the underlying position calculations fail
      */
@@ -113,6 +113,32 @@ public interface AstroEngine {
      */
     SkySnapshot createSnapshot(List<CelestialObject> targets, Observer observer, AstroTime time)
             throws AstroException;
+
+    /**
+     * Creates a snapshot and projects constellation names and line figures for the
+     * supplied catalog definitions. Star targets in {@code targets} are classified
+     * against the supplied IAU boundary polygons.
+     *
+     * @param targets solar-system bodies and/or catalog stars
+     * @param constellations IAU constellation definitions; may be empty
+     * @param observer observer location
+     * @param time observation time
+     * @return a snapshot containing object positions and projected constellations
+     * @throws AstroException if a position cannot be calculated
+     */
+    default SkySnapshot createSnapshot(
+            List<CelestialObject> targets,
+            List<Constellation> constellations,
+            Observer observer,
+            AstroTime time) throws AstroException {
+        if (constellations == null) {
+            throw new ValidationException("Constellations must not be null");
+        }
+        if (!constellations.isEmpty()) {
+            throw new AstroException("This astronomy engine does not support constellation data");
+        }
+        return createSnapshot(targets, observer, time);
+    }
 
     /**
      * Determines which objects from a {@link SkySnapshot} fall inside the

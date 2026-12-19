@@ -55,6 +55,16 @@ public class NativeAstroCalculatorContractTest {
     }
 
     @Test(expected = NativeException.class)
+    public void catalogStarsAreRejectedByNativeBackend() throws AstroException {
+        CelestialObject star = CelestialObject.star(
+                "HIP 32349", "Sirius", null, 101.2872, -16.7161,
+                -546.01, -1223.08, 2000.0, -1.44);
+
+        calculatorReturning(new double[] {0, 0, 0, 0, 1, 0, 0})
+                .calculatePosition(star, observer(), AstroTime.j2000());
+    }
+
+    @Test(expected = NativeException.class)
     public void nullObserverThrowsNativeException() throws AstroException {
         calculatorReturning(new double[] {0, 0, 0, 0, 1, 0, 0})
                 .calculatePosition(CelestialObject.sun(), null, AstroTime.j2000());

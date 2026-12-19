@@ -29,6 +29,7 @@ import android.widget.ProgressBar;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 
@@ -36,13 +37,12 @@ import com.skyobservatory.api.AstroEngine;
 import com.skyobservatory.api.AstroSdk;
 import com.skyobservatory.api.AstroTime;
 import com.skyobservatory.api.CelestialObject;
-import com.skyobservatory.api.ObservableObject;
+import com.skyobservatory.api.Constellation;
+import com.skyobservatory.api.ConstellationCatalog;
 import com.skyobservatory.api.Observer;
-import com.skyobservatory.api.PositionResult;
-import com.skyobservatory.api.HorizontalCoordinate;
-import com.skyobservatory.api.SkyCoordinate;
 import com.skyobservatory.api.SkySnapshot;
-import com.skyobservatory.api.VisibilityState;
+import com.skyobservatory.api.StarCatalog;
+import com.skyobservatory.api.AstroException;
 import com.skyobservatory.engine.EngineInitializer;
 import com.skyobservatory.location.LocationRepository;
 import com.skyobservatory.camera.SensorController;
@@ -50,7 +50,8 @@ import com.skyobservatory.util.CrashHandler;
 
 import android.opengl.GLSurfaceView;
 
-import java.util.ArrayList;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 /**
@@ -69,10 +70,13 @@ public class RendererActivity extends AppCompatActivity {
     private SensorController sensorController;
     private LocationRepository locationRepository;
     private ProgressBar loadingIndicator;
+    private AlertDialog loadingErrorDialog;
 
     private AstroEngine engine;
+    private volatile CatalogData catalogs;
     private volatile Observer currentObserver;
     private volatile boolean initialLoadComplete;
+    private volatile boolean destroyed;
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
             registerForActivityResult(
@@ -203,10 +207,43 @@ public class RendererActivity extends AppCompatActivity {
     }
 
     private void completeInitialLoad(long workerGeneration) {
-        if (resumed && workerGeneration == sdkGeneration && !initialLoadComplete) {
+        if (isCurrentSdkGeneration(workerGeneration) && !initialLoadComplete) {
             initialLoadComplete = true;
             hideLoadingIndicator();
         }
+    }
+
+    private boolean isCurrentSdkGeneration(long workerGeneration) {
+        return !destroyed && resumed && workerGeneration == sdkGeneration;
+    }
+
+    private void handleSdkUpdateFailure(long workerGeneration, Exception exception) {
+        Log.e(TAG, "Sky catalog or snapshot calculation failed", exception);
+        running = false;
+        runOnUiThread(() -> {
+            if (!isCurrentSdkGeneration(workerGeneration)) return;
+
+            hideLoadingIndicator();
+            if (loadingErrorDialog != null) loadingErrorDialog.dismiss();
+            loadingErrorDialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.sky_data_load_error_title)
+                    .setMessage(R.string.sky_data_load_error_message)
+                    .setCancelable(false)
+                    .setPositiveButton(R.string.retry,
+                            (dialog, which) -> retrySdkUpdates(workerGeneration))
+                    .setNegativeButton(R.string.close, (dialog, which) -> finish())
+                    .create();
+            loadingErrorDialog.show();
+        });
+    }
+
+    private void retrySdkUpdates(long failedGeneration) {
+        if (!isCurrentSdkGeneration(failedGeneration)) return;
+
+        loadingErrorDialog = null;
+        sdkGeneration++;
+        stopSdkUpdates();
+        startSdkUpdates();
     }
 
     private final Object sdkLock = new Object();
@@ -215,9 +252,19 @@ public class RendererActivity extends AppCompatActivity {
     private volatile long sdkGeneration;
     private Thread sdkThread;
 
+    private static final class CatalogData {
+        final List<CelestialObject> targets;
+        final List<Constellation> constellations;
+
+        CatalogData(List<CelestialObject> targets, List<Constellation> constellations) {
+            this.targets = targets;
+            this.constellations = constellations;
+        }
+    }
+
     private void startSdkUpdates() {
         synchronized (sdkLock) {
-            if (!resumed || (sdkThread != null && sdkThread.isAlive())) {
+            if (destroyed || !resumed || (sdkThread != null && sdkThread.isAlive())) {
                 return;
             }
             if (!initialLoadComplete) {
@@ -226,7 +273,7 @@ public class RendererActivity extends AppCompatActivity {
             running = true;
             long workerGeneration = sdkGeneration;
             Thread worker = new Thread(() -> {
-                while (running && resumed && workerGeneration == sdkGeneration
+                while (running && resumed && !destroyed && workerGeneration == sdkGeneration
                         && Thread.currentThread() == sdkThread) {
                     try {
                         Observer obs = currentObserver;
@@ -236,25 +283,29 @@ public class RendererActivity extends AppCompatActivity {
                         }
 
                         AstroTime time = AstroTime.now();
-                        List<ObservableObject> observed = buildObservableList(obs, time);
+                        SkySnapshot snapshot;
+                        try {
+                            CatalogData catalogData = loadCatalogs();
+                            snapshot = engine.createSnapshot(
+                                    catalogData.targets, catalogData.constellations, obs, time);
+                        } catch (IOException | AstroException | IllegalArgumentException e) {
+                            handleSdkUpdateFailure(workerGeneration, e);
+                            return;
+                        }
 
-                        if (!observed.isEmpty() && running && resumed
+                        if (running && resumed
+                                && !destroyed
                                 && workerGeneration == sdkGeneration
                                 && Thread.currentThread() == sdkThread) {
-                            SkySnapshot snapshot = new SkySnapshot.Builder(time, obs, observed).build();
                             glSurfaceView.queueEvent(() -> {
-                                if (resumed && workerGeneration == sdkGeneration) {
+                                if (isCurrentSdkGeneration(workerGeneration)) {
                                     skyRenderer.updateSnapshot(snapshot, () -> {
-                                        if (resumed && workerGeneration == sdkGeneration) {
+                                        if (isCurrentSdkGeneration(workerGeneration)) {
                                             runOnUiThread(() -> completeInitialLoad(workerGeneration));
                                         }
                                     });
                                 }
                             });
-                        } else if (observed.isEmpty() && running && resumed
-                                && workerGeneration == sdkGeneration
-                                && Thread.currentThread() == sdkThread) {
-                            runOnUiThread(() -> completeInitialLoad(workerGeneration));
                         }
 
                         Thread.sleep(1000);
@@ -280,22 +331,23 @@ public class RendererActivity extends AppCompatActivity {
         }
     }
 
-    private List<ObservableObject> buildObservableList(Observer obs, AstroTime time) {
-        List<ObservableObject> result = new ArrayList<>();
-        for (CelestialObject target : CelestialObject.defaultTargets()) {
-            try {
-                PositionResult pos = engine.calculatePosition(target, obs, time);
-                SkyCoordinate coord = engine.project(
-                        new HorizontalCoordinate(pos.getAzimuthDegrees(), pos.getAltitudeDegrees()));
-                VisibilityState vis = pos.isAboveHorizon()
-                        ? VisibilityState.VISIBLE
-                        : VisibilityState.BELOW_HORIZON;
-                result.add(new ObservableObject(target, coord, vis, target.getCategory()));
-            } catch (Exception e) {
-                Log.e(TAG, "Position calc failed for " + target.getName(), e);
-            }
+    private synchronized CatalogData loadCatalogs() throws IOException {
+        if (catalogs != null) return catalogs;
+
+        List<CelestialObject> targets = CelestialObject.defaultTargets();
+        try (InputStream starsInput = getAssets().open("bright-stars.tsv")) {
+            targets = new java.util.ArrayList<>(targets);
+            targets.addAll(StarCatalog.load(starsInput));
         }
-        return result;
+        List<Constellation> constellations;
+        try (InputStream metadata = getAssets().open("constellations.tsv");
+             InputStream boundaries = getAssets().open("constellation-boundaries.tsv");
+             InputStream lines = getAssets().open("constellation-lines.tsv")) {
+            constellations = ConstellationCatalog.load(metadata, boundaries, lines);
+        }
+        catalogs = new CatalogData(
+                java.util.Collections.unmodifiableList(targets), constellations);
+        return catalogs;
     }
 
     @Override
@@ -315,8 +367,25 @@ public class RendererActivity extends AppCompatActivity {
         resumed = false;
         sdkGeneration++;
         hideLoadingIndicator();
+        if (loadingErrorDialog != null) {
+            loadingErrorDialog.dismiss();
+            loadingErrorDialog = null;
+        }
         glSurfaceView.onPause();
         sensorController.stop();
         stopSdkUpdates();
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        resumed = false;
+        sdkGeneration++;
+        stopSdkUpdates();
+        if (loadingErrorDialog != null) {
+            loadingErrorDialog.dismiss();
+            loadingErrorDialog = null;
+        }
+        super.onDestroy();
     }
 }

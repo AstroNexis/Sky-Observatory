@@ -35,6 +35,7 @@ public final class ObservableObject {
     private final SkyCoordinate position;
     private final VisibilityState visibility;
     private final ObjectCategory category;
+    private final String constellationAbbreviation;
 
     /**
      * Broad category of a celestial object for rendering differentiation.
@@ -61,14 +62,34 @@ public final class ObservableObject {
             SkyCoordinate position,
             VisibilityState visibility,
             ObjectCategory category) {
+        this(target, position, visibility, category, null);
+    }
+
+    /**
+     * @param target the celestial object identity
+     * @param position the computed sky position
+     * @param visibility the visibility state relative to the horizon
+     * @param category the type category for rendering
+     * @param constellationAbbreviation IAU constellation of a catalog star, or null
+     */
+    public ObservableObject(
+            CelestialObject target,
+            SkyCoordinate position,
+            VisibilityState visibility,
+            ObjectCategory category,
+            String constellationAbbreviation) {
         if (target == null) throw new IllegalArgumentException("target must not be null");
         if (position == null) throw new IllegalArgumentException("position must not be null");
         if (visibility == null) throw new IllegalArgumentException("visibility must not be null");
         if (category == null) throw new IllegalArgumentException("category must not be null");
+        if (constellationAbbreviation != null && constellationAbbreviation.isEmpty()) {
+            throw new IllegalArgumentException("constellationAbbreviation must not be empty");
+        }
         this.target = target;
         this.position = position;
         this.visibility = visibility;
         this.category = category;
+        this.constellationAbbreviation = constellationAbbreviation;
     }
 
     /** Returns the celestial object identity. */
@@ -82,6 +103,8 @@ public final class ObservableObject {
 
     /** Returns the object category for rendering differentiation. */
     public ObjectCategory getCategory() { return category; }
+    /** Returns the IAU constellation abbreviation for a catalog star, or null. */
+    public String getConstellationAbbreviation() { return constellationAbbreviation; }
 
     /** Convenience: returns the azimuth in degrees. */
     public double getAzimuthDegrees() { return position.getAzimuthDegrees(); }
@@ -106,7 +129,10 @@ public final class ObservableObject {
         return target.equals(other.target)
                 && position.equals(other.position)
                 && visibility == other.visibility
-                && category == other.category;
+                && category == other.category
+                && (constellationAbbreviation == null
+                        ? other.constellationAbbreviation == null
+                        : constellationAbbreviation.equals(other.constellationAbbreviation));
     }
 
     @Override
@@ -115,6 +141,8 @@ public final class ObservableObject {
         result = 31 * result + position.hashCode();
         result = 31 * result + visibility.hashCode();
         result = 31 * result + category.hashCode();
+        result = 31 * result + (constellationAbbreviation == null
+                ? 0 : constellationAbbreviation.hashCode());
         return result;
     }
 
